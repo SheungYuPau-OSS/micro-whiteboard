@@ -1,0 +1,38 @@
+name: Whiteboard checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: whiteboard-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Check out this revision without retaining credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use the pinned Node.js runtime
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install exactly the locked dependency graph
+        run: |
+          if [ "$(npm --version)" != "11.9.0" ]; then
+            npm install --global --ignore-scripts --no-audit --no-fund npm@11.9.0
+          fi
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install the Chromium revision pinned by Playwright
+        run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+      - name: Type check, build and run unit, MCP, offline and touch tests
+        env:
+          TEST_FILE_URL: "1"
+        run: npm run verify
+      - name: Compare two builds and inspect the local package
+        run: npm run package

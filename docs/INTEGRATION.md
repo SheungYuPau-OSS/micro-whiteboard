@@ -1,0 +1,46 @@
+# ChatGPT 接入与手机验收
+
+[返回首页](../README.md) · [核验结果](VERIFICATION.md) · [发布和回滚](RELEASE.md)
+
+产品边界核对日期为 2026-12-18。各端入口会变化，以官方说明、账号实际显示和当次授权为准。
+
+## 先选入口
+
+| 目标 | 可行方式 | 限制 |
+| --- | --- | --- |
+| 在 ChatGPT 里显示可点的图 | 采用官方 Apps SDK 对应的插件路线。MCP 工具关联 HTML 资源，宿主在沙盒视图中执行页面代码。[OpenAI 快速入门](https://developers.openai.com/plugins/build/app-quickstart) · [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) | 教学逻辑和 SVG 由网页实现。对话提示或 Skill 本身不渲染图。客户端须支持交互视图。 |
+| 由个人账号私下试用 | 已具备 Sites 权限时，可以让站点托管 MCP。所有者发布带 MCP 的站点后会生成相应插件。到个人插件的「由你创建」里查看，按提示完成安装与连接。[站点托管插件](https://help.openai.com/en/articles/20001547-hosting-a-plugin-with-chatgpt-sites) | 站点权限、插件安装和连接分别生效。个人账号不能依靠分享站点来分享该插件。Sites 可用性受套餐及逐步开放影响。[Sites 说明](https://help.openai.com/en/articles/20001339-creating-and-using-chatgpt-sites) |
+| 直接连自定义服务器 | 官方个人插件示例从网页 Plugins 的加号选择 Add custom MCP server。使用宿主能到达的 HTTPS 服务或已批准的 Secure MCP Tunnel。[个人插件入门](https://developers.openai.com/plugins/quickstart) · [连接要求](https://developers.openai.com/plugins/deploy/connect-chatgpt) | 帮助中心将自定义 MCP 连接入口限定在网页。Business 由管理员或所有者管理，Enterprise/Edu 可按角色授权。个人账号是否有入口需查看实际界面。本项目没有启用隧道或开放本机端口。[连接政策](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) |
+| 在手机上使用已连接的插件 | 移动端可查找当前账号可用的插件。先在网页设置，再在同一账号的新对话中检查能否选择插件、渲染图和发送追问。[插件使用帮助](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt) | 能浏览插件目录只说明有这个入口。移动端实际工具、视图和上下文能力必须逐项验证。 |
+| 运行本机桌面插件 | 若网页显示 Add ZIP file，可导入构建出的 `-desktop.zip`，再在支持本地 MCP 的桌面端安装和连接。机器须能运行 Node.js。清单用 `${PLUGIN_ROOT}` 定位 `server.cjs`。[打包规范](https://developers.openai.com/plugins/build/plugins) | 导入或保存 ZIP 不会让手机和网页执行电脑上的 stdio 进程。请勿将完整源码或运行包作为插件导入。[客户端区别](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt) |
+| 在 GitHub 管源码 | 源码仓库提供版本记录、评审和 CI。普通 GitHub 连接用于访问获准的仓库内容。[GitHub 连接](https://help.openai.com/en/articles/11145903-connecting-github-to-chatgpt) | 工作区管理员另有通过 GitHub 导入插件目录的流程，通常识别 `.agents/plugins/marketplace.json`，同步依赖管理员对来源仓库的持续权限。它不负责托管进程或代替用户连接。本项目没有设置目录或同步。[目录导入与同步](https://help.openai.com/en/articles/20001504-importing-and-syncing-plugin-marketplaces-from-github) |
+
+**使用成本。** 本课不需要独立模型 API。ChatGPT 与 API 分开计费，网页不读取登录 Cookie，也没有会员代调接口。[计费说明](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) 官方当前说明将 Sites 免费托管期列至 2027-01-31，计划自 2027-02-01 起对部分套餐超额用量收费。创建、修改会消耗平台用量。本课无需购买资源、绑定自定义域名或使用数据库。自行托管前请核对当时的条款和用量。[Sites 费用](https://learn.chatgpt.com/docs/sites/usage-and-cost)
+
+## 图上的选择如何跟到下一轮
+
+1. 模型在明确打开课程时调用 `show_ssd_board`。工具关联 `ui://ssd-whiteboard/v0.1.2/lesson.html`，资源类型为 `text/html;profile=mcp-app`。组件支持内嵌和全屏，最终显示方式由宿主决定。[交互界面](https://developers.openai.com/plugins/build/chatgpt-ui)
+2. 学习者点图时，视图先在本地暂停并显示预设解答。若宿主声明支持结构化上下文，就通过 `ui/update-model-context` 更新 `structuredContent`。每次都发完整的当前选择，含步骤、部件、样本、帧位置和修订号。它为下一轮提供背景，不会发出聊天消息。[MCP Apps SDK](https://apps.extensions.modelcontextprotocol.io/api/classes/app.App.html) · [OpenAI 上下文扩展](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#uiupdate-model-context-extensions)
+3. 仍由用户在原生输入框打字，或使用听写转文字、核对后发送。白板不监听麦克风或未发送内容，不启动实时通话，不使用 `ui/message`。听写音频和转写由使用的宿主或输入法处理。[ChatGPT 听写说明](https://help.openai.com/en/articles/12168547-voice-dictation-faq)
+4. 模型可以将已发送的问题归入原理、比喻或辨析。`explain_ssd_part` 只接受最新 `cursor` 和 `why / analogy / compare`，没有问题原文参数。补充解释留在聊天里。白板接收 `ui/notifications/tool-result` 后只改本步的讲解。`control_ssd_board` 只接受当前状态和 `pause / back / next`。明确说「继续」才应发一次 `next`。用户意图的正确识别仍由宿主负责。
+5. 同一视图会拒绝过期、重复或选中不匹配的动作。支持 `ui/set-view-state` 时保存匿名快照。部分宿主可用 `window.openai.setWidgetState` 回退。新卡片有有效游标时能复原追问的画面。若新卡片没有历史快照，「上一步」只能回到前一步的默认画面。没有游标时工具说明要求只作文字回答、保留原卡。
+
+**「互动课」只表示宿主已应答。** 它不能保证下一条模型消息一定收到或使用了选中项。未声明能力、超时或拒绝时显示「手动追问」。有回执但答错部件时也可使用「复制追问」。程序不会读取剪贴板或把内容自动填入原生输入框。
+
+## 验收卡 · 网页优先设置，手机优先体验
+
+先在受支持的环境中安装并连接自己的测试插件。可从网页端的个人插件列表核实它是否可用。在网页和 vivo 的 ChatGPT 客户端分别用新对话检查，记录日期、应用版本、结果和首个失败步骤即可。不要提交账户、聊天记录、令牌或含个人信息的截图。
+
+| 动作 | 应见结果 | 不满足时的判断 |
+| --- | --- | --- |
+| 在新对话通过 `@` 选择插件，发送「打开 SSD 怎样读出一个比特，讲一步就停」 | 第 1 步显示可点击的 NAND 封装，等 10 秒仍是第 1 步 | 无法选择插件记「当前客户端无入口」。只有文字记「未显示交互视图」。 |
+| 点「下一步」，在第 2 步选原本未选中的「读出电路」 | 图形和标签同时高亮，帧冻结 | 用非默认部件排除误把默认选择当作上下文传递成功。 |
+| 不粘贴提示，在原输入框发送「它在这里做什么？打个比方。」 | 应回答感测或判决作用，仍停在第 2 步的读出电路。若有工具结果，只更新说明 | 若只回答默认单元或无法指代，记「上下文未确认」。若另开卡片，单独记录是否保留画面。 |
+| 改选「存储单元」，用逐句听写发送「它为什么能记住？」 | 检查转写后再发送。应讲电荷与阈值，仍在第 2 步，不打开新课程 | 客户端无听写时记「听写未验证」，不要用实时语音通话结果替代。 |
+| 明确发送「继续」 | 只到第 3 步。暂停后进度不漂移。「上一步」回到第 2 步的选择 | 若没有同步控制，使用本地「下一步」并记录差异。 |
+| 点「复制追问」并按需长按复制 | 句子含课程名、步骤、部件和相关样本。自行粘贴、编辑、发送 | 复制成功单独记为回退通过，不能当作自动上下文通过。 |
+| 用竖屏调出键盘，收起后旋转屏幕 | 能点控件，不遮住原输入框，选择不丢失 | 若受遮挡，用独立网页或 HTML 学习，在 ChatGPT 原框粘贴问题。两边没有自动同步。 |
+
+## 安全边界
+
+本机 HTTP 限制回环主机名、来源、路径和 32 KiB 请求体。Worker 依赖上游的私有身份与访问控制，自身不实现通用公网认证。工具无写入、外部抓取或脚本执行能力。页面用脚本摘要限制可执行内容，网络连接策略为 `connect-src 'none'`。应用不记录请求体或聊天。宿主负责账号授权，可能保留技术访问记录。应用逻辑不读取或存储登录资料。要完全避免在线平台处理，请直接使用离线文件。
