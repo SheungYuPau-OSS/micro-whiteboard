@@ -2,7 +2,7 @@
 
 Micro Whiteboard is a Chinese-language teaching tool that lets you explore technical questions one diagram at a time. Its first lesson, “How does an SSD read one bit?”, follows a signal from a NAND package to the sensing circuit in four original diagrams.
 
-**Open the standalone HTML to start.** The lesson works offline without an account or API key. If you have the source, [build the page locally](#build-and-run) first. Each animation stops after one step. Tap a labeled component to pause and read an explanation.
+**[Download the v0.1.3 prerelease HTML](https://github.com/SheungYuPau/micro-whiteboard/releases/download/v0.1.3/ssd-whiteboard-0.1.3.html) and open it in a browser.** The lesson works offline without an account or API key. If you have the source, [build the page locally](#build-and-run) first. Each animation stops after one step. Tap a labeled component to pause and read an explanation.
 
 This project was started and is maintained by @SheungYuPau. Suggestions and pull requests are welcome. The maintainer decides which changes to merge.
 
@@ -33,11 +33,13 @@ Open [the local lesson](http://127.0.0.1:8787/). Stop with Ctrl+C. A POSIX shell
 
 ## Optional follow-up questions
 
-**Experimental version 0.1.2** includes browser and MCP regression tests. **The native ChatGPT composer, typed and dictated follow-ups, automatic carryover of the selected part and a physical vivo phone remain unverified.**
+**v0.1.3 is a prerelease.** In a new conversation, select the plugin and ask ChatGPT to open the lesson. Check the version under **读图说明**. The board prefers inline display. If a fullscreen panel still appears, tap **请求内嵌** when available. The host may keep the panel open. Short landscape panels put the diagram beside the lesson notes.
+
+**Android in-thread display still needs device testing.** ChatGPT controls the composer, the conversation and how long replies remain visible. The board keeps its own lesson notes on screen. To read the full thread alongside the board, try ChatGPT in a mobile browser. Check the selection again after switching clients. This build still needs separate checks on a physical vivo phone for typed questions, dictation, carryover and replies after generation. [Acceptance and feedback](docs/INTEGRATION.md)
 
 A compatible local MCP Apps client can connect to `http://127.0.0.1:8787/mcp`. ChatGPT needs a separately configured, authorized plugin on a supported surface. This repository does not supply a shared production endpoint or plugin account. Mobile availability varies. [Integration and test checklist](docs/INTEGRATION.md)
 
-Ask the plugin to open “SSD 怎样读出一个比特” and stop after one step. Select a part, then type or dictate a question into ChatGPT’s own composer. Review the transcript and send it. If the host misses the selection, tap **复制追问** and paste the question yourself. Long-press the displayed sentence if clipboard access is restricted. Say “继续” (continue) or tap **下一步** to move forward once. The offline page only responds to local actions and provides preset explanations.
+Ask the plugin to open “SSD 怎样读出一个比特” and stop after one step. Select a part, then type or dictate a question into ChatGPT’s own composer. Review the transcript and send it. If the host misses the selection, tap **复制追问** and paste the question yourself. Long-press the displayed sentence if clipboard access is restricted. Tap **全选** to select it again. Say “继续” (continue) or tap **下一步** to move forward once. The offline page only responds to local actions and provides preset explanations.
 
 ## Verify and package
 

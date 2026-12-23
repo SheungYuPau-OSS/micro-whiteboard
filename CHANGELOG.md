@@ -1,5 +1,13 @@
 # 变更记录 · Changelog
 
+## 0.1.3 · 2026-12-24 · 预发行
+
+- 模型调用时首选内嵌，保留全屏能力。宿主支持时可点「请求内嵌」。Android 连续对话显示仍须真机验证。
+- 全屏横屏空间有限时，图和本课讲解并排显示。复制回退滚动到完整提示，支持重新全选。读图说明显示版本号。
+- 延迟的追问不再被自动打开的第 1 步挡住。保留旧版匿名快照格式、三项工具、依赖、MIT 许可及只读 CI。扩展模拟宿主和触控回归。
+
+This prerelease prefers inline display, compacts short fullscreen views and improves manual copy. Delayed follow-ups no longer compete with an automatic reset. The host controls presentation and reply visibility. Android acceptance is pending.
+
 ## 0.1.2 · 2026-12-18 · 实验版
 
 - 原创代码、课文和图示采用 MIT 许可证。单文件 HTML 内嵌声明，两个 ZIP 均附带 LICENSE。第三方声明保持原文。

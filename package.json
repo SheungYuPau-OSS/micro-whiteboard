@@ -1,6 +1,6 @@
 {
   "name": "micro-whiteboard",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "中文互动白板 · SSD 怎样读出一个比特",
   "type": "module",
