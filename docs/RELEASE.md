@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [测试记录](VERIFICATION.md) · [接入和真机验收](INTEGRATION.md)
 
-## 重现 0.1.2
+## 重现 0.1.3
 
 从对应标签或源码快照进入一个干净目录。若使用 Git，可用 `git rev-parse HEAD` 核实待测提交。开发环境为 Node.js 24.19.0、npm 11.9.0，打包使用 Python 3.12 标准库。
 
@@ -22,9 +22,9 @@ npm run package
 
 | 文件 | 用途 |
 | --- | --- |
-| `artifacts/ssd-whiteboard-0.1.2.html` | 含完整课程的独立页面。无需账号、网络和模型 API。 |
-| `artifacts/ssd-whiteboard-0.1.2-desktop.zip` | 供支持本机 MCP 的桌面宿主导入，根目录内有两份清单、stdio 程序、LICENSE 和第三方声明。 |
-| `artifacts/ssd-whiteboard-0.1.2-runtime.zip` | 解压后可打开 `index.html` 或执行 `node http.mjs`。`server/index.js` 是需要上游访问控制的 Worker 构建物。 |
+| `artifacts/ssd-whiteboard-0.1.3.html` | 含完整课程的独立页面。无需账号、网络和模型 API。 |
+| `artifacts/ssd-whiteboard-0.1.3-desktop.zip` | 供支持本机 MCP 的桌面宿主导入，根目录内有两份清单、stdio 程序、LICENSE 和第三方声明。 |
+| `artifacts/ssd-whiteboard-0.1.3-runtime.zip` | 解压后可打开 `index.html` 或执行 `node http.mjs`。`server/index.js` 是需要上游访问控制的 Worker 构建物。 |
 | `dist/widget.html` | 由兼容的 MCP Apps 宿主读取。无需向聊天页面手工注入代码。 |
 
 ## 版本检查清单
@@ -34,6 +34,12 @@ npm run package
 3. 公开源码前审阅所有可见提交、消息、作者字段、标签和分支。`npm run privacy` 检查当前工作树，不能代替对整个 Git 历史的审查。本项目的源码历史从 0.1.1 快照开始，0.1.2 引入 MIT 许可。旧候选快照保留当时的声明和版本标识。
 4. 保留每次测试的版本、平台和结果。GitHub Actions 回执应与同一提交核对。模拟宿主、原生界面、实体手机的结果分别记录。尚未验证的体验应在实验版本说明中明确列出。
 5. 当前工作流仅做只读检查和本机打包。公开实验源码不触发正式版发布、托管、付费资源开通或插件目录提交。发布运行包、开通网络服务和提交插件审核分别由维护者决定。
+
+## 预发行与缓存
+
+本次预发行保留 `v0.1.2`。发布人先核对候选提交和对应的 [Actions 运行](https://github.com/SheungYuPau/micro-whiteboard/actions/workflows/ci.yml)，再把新标签 `v0.1.3` 指向已验提交，选择 **Set as a pre-release**。手工附件仅限上表三件发行文件及 `artifacts/SHA256SUMS`。发布后从公开入口重下四个文件，对照本地长度、摘要、标签和预发行标志。正式发行另行决定。
+
+更新托管服务时，复核受众和旧版本，核对运行包中 `server/index.js` 的摘要。三个工具、资源列表与 `resources/read` 应指向同一个新版本地址。打开新对话，从「读图说明」核对版本，旧消息可能保留原卡片。沿用兼容的匿名快照，不清除浏览器数据。GitHub 发布不会自动更新任何插件。
 
 ## 出现问题时
 

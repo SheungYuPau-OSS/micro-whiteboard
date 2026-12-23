@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [核验结果](VERIFICATION.md) · [发布和回滚](RELEASE.md)
 
-产品边界核对日期为 2026-12-18。各端入口会变化，以官方说明、账号实际显示和当次授权为准。
+接入路径核对日期为 2026-12-18。显示模式及手机验收说明于 2026-12-24 更新。各端入口会变化，以官方说明、账号实际显示和当次授权为准。
 
 ## 先选入口
 
@@ -17,9 +17,22 @@
 
 **使用成本。** 本课不需要独立模型 API。ChatGPT 与 API 分开计费，网页不读取登录 Cookie，也没有会员代调接口。[计费说明](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) 官方当前说明将 Sites 免费托管期列至 2027-01-31，计划自 2027-02-01 起对部分套餐超额用量收费。创建、修改会消耗平台用量。本课无需购买资源、绑定自定义域名或使用数据库。自行托管前请核对当时的条款和用量。[Sites 费用](https://learn.chatgpt.com/docs/sites/usage-and-cost)
 
+## Android 能否像手机网页一样直接看图和回复
+
+**验收目标**是白板直接出现在同一连续消息流中，文字生成完成后能随时完整回看，打字和听写转文字使用原生输入框，全程无需反复进出面板。只看到短暂摘要、能手动切回内嵌或只看到本课预设解答，都要单独记录，仍未达到全部目标。
+
+1. **优先试模型调用。** 在新的聊天里选插件，再发出打开课程的请求。三项工具都指向版本化 HTML。资源的 `_meta.ui` 和 `_meta["openai/ui"]` 同时声明支持 `inline`、`fullscreen`，并把 `preferredDisplayMode` 设为 `inline`。初始化也声明这两种模式。OpenAI 的[显示模式规范](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#display-modes)写明，模型调用时会参考首选项，两种模式都在且省略首选项时默认全屏。规范中的独立入口（entrypoints）走全屏。本课没有声明独立入口。客户端出现「打开」按钮时，仅凭按钮文字不能判断它采用了哪个协议入口。
+2. **按能力请求切换。** [MCP Apps 资源说明](https://apps.extensions.modelcontextprotocol.io/api/interfaces/app.McpUiResourceMeta.html)把首选项定义为提示。宿主报告当前全屏并列出内嵌时，点「请求内嵌」会调用一次 [`ui/request-display-mode`](https://apps.extensions.modelcontextprotocol.io/api/classes/app.App.html#requestdisplaymode)。兼容旧宿主时，仅在未建立标准连接且存在[窗口接口](https://developers.openai.com/plugins/reference)时通过该接口请求。宿主保留全屏、拒绝或超时，当前选择仍可用。没有自动重试、发送消息、模拟输入或读取宿主界面的行为。
+3. **看完整回复。** [OpenAI 界面指南](https://developers.openai.com/plugins/concepts/ui-guidelines)描述了全屏下临时、截短的回复摘要。若看到摘要，可试着轻点它打开聊天。摘要已经收起时，返回原对话看全文。横屏空间有限时，白板并排展示图与本课预设讲解。完整的自由问答、系统输入框、悬浮条都由外层应用控制。OpenAI [平台支持表](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#platform-support)列出 Android 支持资源显示模式，暂不提供 `openai/occludingRects` 的遮挡坐标。白板利用宿主提供的安全区和实际视口排版，无法预知全部遮挡。
+4. **遇到差异时。** 优先在手机浏览器的 ChatGPT 里打开相应对话。独立 HTML 也能看课，需手动粘贴追问。旧对话可能保留历史组件，建议先开新对话并在「读图说明」里核对 `v0.1.3`。如果仅显示「正在接收课程画面」，可等当前追问返回。只有想重开时才选择「从第 1 步开始」。
+
+可从[官方支持页面](https://help.openai.com/en/articles/6614161-how-can-i-contact-support)进入帮助中心聊天。若问题仍在，可按实际情况填写以下反馈，避免附带个人信息、私人服务地址或对话截图。
+
+> Android 版本 ____，ChatGPT 版本 ____。在新对话选择插件并请求打开白板，组件版本 ____。同一账号的移动网页表现为 ____。Android 首次是否直接在消息中显示 ____，生成完成后是否可以持续查看全文 ____，横屏及键盘遮挡 ____，请求内嵌的结果 ____。希望模型调用的白板能与完整文字回复保留在同一消息流，原生输入框持续可用。
+
 ## 图上的选择如何跟到下一轮
 
-1. 模型在明确打开课程时调用 `show_ssd_board`。工具关联 `ui://ssd-whiteboard/v0.1.2/lesson.html`，资源类型为 `text/html;profile=mcp-app`。组件支持内嵌和全屏，最终显示方式由宿主决定。[交互界面](https://developers.openai.com/plugins/build/chatgpt-ui)
+1. 模型在明确打开课程时调用 `show_ssd_board`。工具关联 `ui://ssd-whiteboard/v0.1.3/lesson.html`，资源类型为 `text/html;profile=mcp-app`。组件支持内嵌和全屏，最终显示方式由宿主决定。[交互界面](https://developers.openai.com/plugins/build/chatgpt-ui)
 2. 学习者点图时，视图先在本地暂停并显示预设解答。若宿主声明支持结构化上下文，就通过 `ui/update-model-context` 更新 `structuredContent`。每次都发完整的当前选择，含步骤、部件、样本、帧位置和修订号。它为下一轮提供背景，不会发出聊天消息。[MCP Apps SDK](https://apps.extensions.modelcontextprotocol.io/api/classes/app.App.html) · [OpenAI 上下文扩展](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#uiupdate-model-context-extensions)
 3. 仍由用户在原生输入框打字，或使用听写转文字、核对后发送。白板不监听麦克风或未发送内容，不启动实时通话，不使用 `ui/message`。听写音频和转写由使用的宿主或输入法处理。[ChatGPT 听写说明](https://help.openai.com/en/articles/12168547-voice-dictation-faq)
 4. 模型可以将已发送的问题归入原理、比喻或辨析。`explain_ssd_part` 只接受最新 `cursor` 和 `why / analogy / compare`，没有问题原文参数。补充解释留在聊天里。白板接收 `ui/notifications/tool-result` 后只改本步的讲解。`control_ssd_board` 只接受当前状态和 `pause / back / next`。明确说「继续」才应发一次 `next`。用户意图的正确识别仍由宿主负责。
@@ -29,16 +42,17 @@
 
 ## 验收卡 · 网页优先设置，手机优先体验
 
-先在受支持的环境中安装并连接自己的测试插件。可从网页端的个人插件列表核实它是否可用。在网页和 vivo 的 ChatGPT 客户端分别用新对话检查，记录日期、应用版本、结果和首个失败步骤即可。不要提交账户、聊天记录、令牌或含个人信息的截图。
+先在受支持的环境中安装并连接自己的测试插件。可从网页端的个人插件列表核实它是否可用。先在 vivo 的 ChatGPT 客户端用新对话检查，再在手机网页和桌面网页分别复验。请记录日期、应用版本、结果和首个失败步骤即可。不要提交账户、聊天记录、令牌或含个人信息的截图。
 
 | 动作 | 应见结果 | 不满足时的判断 |
 | --- | --- | --- |
 | 在新对话通过 `@` 选择插件，发送「打开 SSD 怎样读出一个比特，讲一步就停」 | 第 1 步显示可点击的 NAND 封装，等 10 秒仍是第 1 步 | 无法选择插件记「当前客户端无入口」。只有文字记「未显示交互视图」。 |
+| 查看第 1 步和生成结束后的整段文字 | 一次打开，图在原消息中，原生输入框可见，回复可以持续完整回看 | 另记是否出现「打开」按钮、独立面板或「请求内嵌」，以及轻点回复摘要后的结果。 |
 | 点「下一步」，在第 2 步选原本未选中的「读出电路」 | 图形和标签同时高亮，帧冻结 | 用非默认部件排除误把默认选择当作上下文传递成功。 |
 | 不粘贴提示，在原输入框发送「它在这里做什么？打个比方。」 | 应回答感测或判决作用，仍停在第 2 步的读出电路。若有工具结果，只更新说明 | 若只回答默认单元或无法指代，记「上下文未确认」。若另开卡片，单独记录是否保留画面。 |
 | 改选「存储单元」，用逐句听写发送「它为什么能记住？」 | 检查转写后再发送。应讲电荷与阈值，仍在第 2 步，不打开新课程 | 客户端无听写时记「听写未验证」，不要用实时语音通话结果替代。 |
 | 明确发送「继续」 | 只到第 3 步。暂停后进度不漂移。「上一步」回到第 2 步的选择 | 若没有同步控制，使用本地「下一步」并记录差异。 |
-| 点「复制追问」并按需长按复制 | 句子含课程名、步骤、部件和相关样本。自行粘贴、编辑、发送 | 复制成功单独记为回退通过，不能当作自动上下文通过。 |
+| 点「复制追问」并按需长按或点「全选」重选后复制 | 句子含课程名、步骤、部件和相关样本。自行粘贴、编辑、发送 | 复制成功单独记为回退通过，不能当作自动上下文通过。 |
 | 用竖屏调出键盘，收起后旋转屏幕 | 能点控件，不遮住原输入框，选择不丢失 | 若受遮挡，用独立网页或 HTML 学习，在 ChatGPT 原框粘贴问题。两边没有自动同步。 |
 
 ## 安全边界
