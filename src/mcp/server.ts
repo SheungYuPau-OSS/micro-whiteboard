@@ -21,8 +21,9 @@ const common = {
   annotations, outputSchema,
   _meta: { ui: { resourceUri: uri }, "openai/outputTemplate": uri },
 };
-const modes = { availableDisplayModes: ["inline", "fullscreen"] as ("inline" | "fullscreen")[], preferredDisplayMode: "fullscreen" as const };
+const modes = { availableDisplayModes: ["inline", "fullscreen"] as ("inline" | "fullscreen")[], preferredDisplayMode: "inline" as const };
 const metadata = {
+  // ChatGPT defaults to fullscreen when both modes are declared without a preference.
   ui: { ...modes, csp: { connectDomains: [], resourceDomains: [], frameDomains: [] }, prefersBorder: false },
   "openai/ui": modes,
   "openai/widgetDescription": "一节可点选芯片、单元和读出电路的中文白板。逐步停住，追问时保留当前图。",
