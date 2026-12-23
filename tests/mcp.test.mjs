@@ -23,7 +23,7 @@ async function verify(transport, modern) {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(t => t.name), ["show_ssd_board", "explain_ssd_part", "control_ssd_board"]);
     const uri = tools[0]._meta.ui.resourceUri;
-    assert.match(uri, /^ui:\/\/ssd-whiteboard\//);
+    assert.equal(uri, "ui://ssd-whiteboard/v" + pkg.version + "/lesson.html");
     for (const tool of tools) {
       assert.equal(tool._meta.ui.resourceUri, uri);
       assert.equal(tool.annotations.readOnlyHint, true);
@@ -38,6 +38,12 @@ async function verify(transport, modern) {
     assert.equal(resource.mimeType, "text/html;profile=mcp-app");
     assert.deepEqual(resource._meta.ui.csp.connectDomains, []);
     assert.deepEqual(resource._meta.ui.csp.resourceDomains, []);
+    for (const entry of [resources.resources[0], resource]) {
+      assert.equal(entry._meta.ui.preferredDisplayMode, "inline");
+      assert.deepEqual(entry._meta.ui.availableDisplayModes, ["inline", "fullscreen"]);
+      assert.deepEqual(entry._meta["openai/ui"], { availableDisplayModes: ["inline", "fullscreen"], preferredDisplayMode: "inline" });
+      assert.equal(entry._meta.ui.permissions, undefined);
+    }
     assert.equal(resource.text, widget);
     const call = (name, args) => client.callTool({ name, arguments: args });
     const open = await call("show_ssd_board", {});
@@ -125,7 +131,11 @@ test("private Site JSON-RPC can discover, list and read the widget with bounded 
   };
   assert.ok((await call("server/discover")).supportedVersions.includes("2026-07-28"));
   const uri = (await call("tools/list", {})).tools[0]._meta.ui.resourceUri;
-  assert.equal((await call("resources/read", { uri })).contents[0].text, widget);
+  const resource = (await call("resources/read", { uri })).contents[0];
+  assert.equal(resource.text, widget);
+  assert.equal(resource._meta.ui.preferredDisplayMode, "inline");
+  assert.equal(resource._meta["openai/ui"].preferredDisplayMode, "inline");
+  assert.equal(uri, "ui://ssd-whiteboard/v" + pkg.version + "/lesson.html");
   const output = await call("tools/call", { name: "explain_ssd_part", arguments: { cursor, topic: "why" } });
   assert.equal(output.structuredContent.origin.part, "cell");
   assert.equal((await send("tools/call", { name: "unexpected\nheader" })).status, 400);

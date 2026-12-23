@@ -2,7 +2,17 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { expect, test, type Page } from "@playwright/test";
 import type { Cursor } from "../src/shared/board.ts";
 
+type Settings = {
+  context?: Record<string, unknown>;
+  displayReply?: "inline" | "fullscreen" | "reject" | "silent";
+  defer?: boolean;
+  legacy?: boolean;
+};
 type FakeHost = {
+  capabilities?: { availableDisplayModes: string[] };
+  requests: string[];
+  steps: number[];
+  tornDown?: boolean;
   methods: string[];
   context?: { cursor: Cursor };
   saved?: Record<string, unknown>;
@@ -11,26 +21,37 @@ declare global { interface Window { hostTest: FakeHost } }
 
 // A deliberately small parent window. The iframe receives the real resources/read bytes.
 // The test, not a model, maps the submitted example intent to a real MCP tool call.
-async function mount(page: Page, html: string, initial: unknown, mode: "yes" | "no" | "reject", saved?: Record<string, unknown>) {
+async function mount(page: Page, html: string, initial: unknown, mode: "yes" | "no" | "reject", saved?: Record<string, unknown>, settings: Settings = {}) {
   await page.setContent('<!doctype html><html lang="zh"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0"><iframe sandbox="allow-scripts" style="width:100%;height:685px;border:0" id="view"></iframe><div id="composer" style="height:56px">模拟宿主的输入区</div></body></html>');
-  await page.evaluate(({ html, initial, mode, saved }) => {
+  await page.evaluate(({ html, initial, mode, saved, settings }) => {
     const iframe = document.querySelector<HTMLIFrameElement>("#view")!;
-    const host = window.hostTest = { methods: [] } as FakeHost;
+    const host = window.hostTest = { methods: [], requests: [], steps: [] } as FakeHost;
     const send = (data: object) => iframe.contentWindow!.postMessage({ jsonrpc: "2.0", ...data }, "*");
     window.onmessage = event => {
       if (event.source !== iframe.contentWindow) return;
       const { method, id, params } = event.data;
+      if (!method) {
+        if (id === "close-view" && event.data.result) host.tornDown = true;
+        return;
+      }
       host.methods.push(method);
       if (method === "ui/initialize") {
+        if (settings.legacy) return;
+        host.capabilities = params.appCapabilities;
         send({ id, result: {
           protocolVersion: params.protocolVersion, hostInfo: { name: "test-host", version: "1.0.0" },
           hostCapabilities: { viewState: { maxBytes: 8192 }, ...(mode !== "no" ? { updateModelContext: { structuredContent: {} } } : {}) },
           hostContext: { theme: "light", platform: "mobile", displayMode: "fullscreen",
-            safeAreaInsets: { top: 4, bottom: 18, left: 0, right: 0 }, viewState: saved ?? null },
+            safeAreaInsets: { top: 4, bottom: 18, left: 0, right: 0 }, viewState: saved ?? null, ...settings.context },
         } });
       } else if (method === "ui/notifications/initialized") {
-        send({ method: "ui/notifications/tool-result", params: initial });
+        if (!settings.defer) send({ method: "ui/notifications/tool-result", params: initial });
+      } else if (method === "ui/request-display-mode") {
+        host.requests.push(params.mode);
+        if (settings.displayReply === "reject") send({ id, error: { code: -32601, message: "unavailable" } });
+        else if (settings.displayReply !== "silent") send({ id, result: { mode: settings.displayReply ?? "fullscreen" } });
       } else if (method === "ui/update-model-context") {
+        host.steps.push(params.structuredContent.cursor.step);
         if (mode === "reject") send({ id, error: { code: -32601, message: "unavailable" } });
         else { host.context = params.structuredContent; send({ id, result: {} }); }
       } else if (method === "ui/set-view-state") {
@@ -39,7 +60,11 @@ async function mount(page: Page, html: string, initial: unknown, mode: "yes" | "
       }
     };
     iframe.srcdoc = html;
-  }, { html, initial, mode, saved });
+  }, { html, initial, mode, saved, settings });
+  if (settings.defer) {
+    await expect.poll(() => page.evaluate(() => window.hostTest.methods)).toContain("ui/notifications/initialized");
+    return;
+  }
   await expect(page.frameLocator("#view").locator("#app")).toHaveAttribute("aria-busy", "false");
 }
 async function notify(page: Page, params: unknown) {
@@ -157,6 +182,7 @@ test("short mobile frame after composer resize keeps selection and scrollable co
     await expect(composer).toBeInViewport({ ratio: 1 });
     await view.locator("#copy").tap();
     await expect(view.locator("#prompt")).toContainText("第 2 步");
+    await expect(view.locator("#prompt")).toBeInViewport({ ratio: 1 });
     await expect(view.locator("#app")).toHaveAttribute("data-selected", "cell");
     expect(await view.locator("#diagram").innerHTML()).toBe(before);
     await expect(composer).toBeInViewport({ ratio: 1 });
@@ -171,5 +197,246 @@ test("short mobile frame after composer resize keeps selection and scrollable co
     await view.locator("#previous").tap();
     await expect(view.locator("#app")).toHaveAttribute("data-selected", "cell");
     expect(await view.locator("#diagram").innerHTML()).toBe(before);
+  } finally { await client.close(); }
+});
+
+const modes = { availableDisplayModes: ["inline", "fullscreen"] };
+async function hostEvent(page: Page, method: string, params: Record<string, unknown>) {
+  await page.evaluate(({ method, params }) => {
+    document.querySelector<HTMLIFrameElement>("#view")!.contentWindow!.postMessage({
+      jsonrpc: "2.0", method, params, ...(method === "ui/resource-teardown" ? { id: "close-view" } : {}),
+    }, "*");
+  }, { method, params });
+}
+
+test("late follow-up never publishes step one or resets a restored cursor", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    await page.clock.install();
+    const cursor: Cursor = { step: 2, sample: "high", part: "sense", frame: 1111, revision: 7 };
+    const reply = await client.callTool({ name: "explain_ssd_part", arguments: { cursor, topic: "analogy" } });
+    await mount(page, html, initial, "yes", undefined, { defer: true });
+    const view = page.frameLocator("#view");
+    await page.clock.fastForward(2050);
+    await expect(view.locator("#start-here")).toBeVisible();
+    expect(await page.evaluate(() => window.hostTest.steps)).toEqual([]);
+    await notify(page, reply);
+    await expect(view.locator("#answer")).toContainText("尺子");
+    await expect(view.locator("#start-here")).toBeHidden();
+    await expect.poll(() => page.evaluate(() => window.hostTest.steps)).toEqual([2]);
+    const saved = await page.evaluate(() => window.hostTest.saved);
+    await mount(page, html, initial, "yes", saved, { context: {
+      toolInfo: { tool: { name: "show_ssd_board", inputSchema: { type: "object" } } },
+    } });
+    await expect(view.locator("#app")).toHaveAttribute("data-selected", "sense");
+    await expect(view.locator("#app")).toHaveAttribute("data-sample", "high");
+    await expect(view.locator("#answer")).toContainText("尺子");
+    await expect.poll(() => page.evaluate(() => window.hostTest.steps)).toEqual([2]);
+  } finally { await client.close(); }
+});
+
+test("explicit open can render without waiting for a replay, unknown context needs a tap", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    await mount(page, html, initial, "yes", undefined, { defer: true, context: {
+      toolInfo: { tool: { name: "show_ssd_board", inputSchema: { type: "object" } } },
+    } });
+    const view = page.frameLocator("#view");
+    await expect(view.locator("#app")).toHaveAttribute("data-step", "1");
+    await notify(page, initial);
+    await expect.poll(() => page.evaluate(() => window.hostTest.steps)).toEqual([1]);
+    await mount(page, html, initial, "yes", undefined, { defer: true });
+    await view.locator("#start-here").tap();
+    await expect(view.locator("#app")).toHaveAttribute("data-step", "1");
+    await expect.poll(() => page.evaluate(() => window.hostTest.steps)).toEqual([1]);
+  } finally { await client.close(); }
+});
+
+for (const displayReply of ["inline", "fullscreen", "reject", "silent"] as const) {
+  test("only a tap requests inline, host reply " + displayReply + " preserves selection", async ({ page, baseURL }) => {
+    const { client, html, initial } = await prepare(baseURL!);
+    try {
+      await mount(page, html, initial, "yes", undefined, { context: modes, displayReply });
+      const view = page.frameLocator("#view");
+      const action = view.locator("#request-inline");
+      await view.locator("#next").tap();
+      await view.locator("button[data-part=sense]").tap();
+      await expect.poll(() => page.evaluate(() => window.hostTest.context?.cursor.part)).toBe("sense");
+      const before = await page.evaluate(() => window.hostTest);
+      expect(before.capabilities?.availableDisplayModes).toEqual(["inline", "fullscreen"]);
+      expect(before.requests).toEqual([]);
+      await action.tap();
+      if (displayReply === "inline") {
+        await expect(action).toBeHidden();
+        await expect(view.locator("#display-status")).toBeHidden();
+      } else {
+        await expect(view.locator("#display-status")).toContainText("未确认内嵌");
+        await expect(action).toBeEnabled();
+      }
+      await hostEvent(page, "ui/notifications/host-context-changed", { displayMode: "inline" });
+      await expect(action).toBeHidden();
+      await expect(view.locator("#display-status")).toBeHidden();
+      const after = await page.evaluate(() => window.hostTest);
+      expect(after.requests).toEqual(["inline"]);
+      expect(after.methods).not.toContain("ui/message");
+      expect(after.saved).toEqual(before.saved);
+      expect(after.context).toEqual(before.context);
+      expect(after.steps).toEqual(before.steps);
+    } finally { await client.close(); }
+  });
+}
+
+test("inline mobile and desktop modes keep their layout and never force a popout", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    const view = page.frameLocator("#view");
+    await mount(page, html, initial, "yes", undefined, { context: { ...modes, displayMode: "inline" } });
+    await expect(view.locator("#request-inline")).toBeHidden();
+    await expect(view.locator(".layout")).toHaveCSS("display", "block");
+    await expect(view.locator("input,textarea,[contenteditable]")).toHaveCount(0);
+    await view.locator("#next").tap();
+    await view.locator("button[data-part=cell]").tap();
+    const picture = await view.locator("#diagram").innerHTML();
+    await page.setViewportSize({ width: 1200, height: 860 });
+    await hostEvent(page, "ui/notifications/host-context-changed", { displayMode: "fullscreen", availableDisplayModes: ["fullscreen"], platform: "desktop" });
+    await expect(view.locator(".layout")).toHaveCSS("display", "grid");
+    await expect(view.locator("#request-inline")).toBeHidden();
+    expect(await view.locator("#diagram").innerHTML()).toEqual(picture);
+    expect(await page.evaluate(() => window.hostTest.requests)).toEqual([]);
+  } finally { await client.close(); }
+});
+
+test("landscape keeps the diagram, controls and course explanation in view, then survives a keyboard resize", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    await page.setViewportSize({ width: 780, height: 416 });
+    await mount(page, html, initial, "yes", undefined, { context: modes });
+    const view = page.frameLocator("#view");
+    const frame = page.locator("#view");
+    await frame.evaluate(el => { el.style.height = "360px"; el.style.display = "block"; });
+    await expect(view.locator(".layout")).toHaveCSS("display", "grid");
+    await view.locator("#next").tap();
+    await view.locator("button[data-part=cell]").tap();
+    for (const id of ["diagram", "answer", "copy", "previous", "play", "next"]) {
+      await expect(view.locator("#" + id)).toBeInViewport({ ratio: 1 });
+    }
+    const picture = await view.locator("#diagram").innerHTML();
+    await hostEvent(page, "ui/notifications/host-context-changed", {
+      theme: "dark", safeAreaInsets: { left: 32, right: 18, top: 4, bottom: 18 },
+    });
+    await expect(view.locator("body")).toHaveCSS("padding-left", "32px");
+    await expect(view.locator("html")).toHaveAttribute("data-theme", "dark");
+    await frame.evaluate(el => { el.style.height = "236px"; });
+    await page.setViewportSize({ width: 740, height: 292 });
+    await expect(page.locator("#composer")).toBeInViewport({ ratio: 1 });
+    await view.locator("#copy").tap();
+    const prompt = view.locator("#prompt");
+    await expect(prompt).toBeInViewport({ ratio: 1 });
+    await expect(view.locator("#copy-status")).toContainText("长按");
+    expect(await prompt.evaluate(() => getSelection()?.toString())).toEqual(await prompt.textContent());
+    await prompt.evaluate(() => getSelection()?.removeAllRanges());
+    await view.locator("#select-prompt").tap();
+    expect(await prompt.evaluate(() => getSelection()?.toString())).toEqual(await prompt.textContent());
+    await expect(page.locator("#composer")).toBeInViewport({ ratio: 1 });
+    await view.locator("#next").tap();
+    await view.locator("#previous").tap();
+    await expect(view.locator("#app")).toHaveAttribute("data-selected", "cell");
+    expect(await view.locator("#diagram").innerHTML()).toBe(picture);
+    await view.locator("#guide").tap();
+    await expect(view.locator("#version")).toHaveText(/^v\d+\.\d+\.\d+$/);
+    await view.locator("#close-guide").tap();
+    await expect(view.locator("#guide")).toBeFocused();
+  } finally { await client.close(); }
+});
+
+test("teardown stops an active frame and ignores late tool and mode replies", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    await mount(page, html, initial, "yes", undefined, { context: modes, displayReply: "silent" });
+    const view = page.frameLocator("#view");
+    await view.locator("#request-inline").tap();
+    await hostEvent(page, "ui/resource-teardown", {});
+    await expect.poll(() => page.evaluate(() => window.hostTest.tornDown)).toBe(true);
+    const before = await page.evaluate(() => window.hostTest.steps);
+    const frame = await view.locator("#diagram").innerHTML();
+    const reply = await client.callTool({ name: "control_ssd_board", arguments: {
+      cursor: (await page.evaluate(() => window.hostTest.context?.cursor))!, action: "next",
+    } });
+    await notify(page, reply);
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(view.locator("#app")).toHaveAttribute("data-step", "1");
+    expect(await view.locator("#diagram").innerHTML()).toBe(frame);
+    expect(await page.evaluate(() => window.hostTest.steps)).toEqual(before);
+  } finally { await client.close(); }
+});
+
+test("safe areas, rotation and every part remain touchable at narrow and short sizes", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mount(page, html, initial, "yes", undefined, { context: modes });
+    const view = page.frameLocator("#view");
+    const sizes = [
+      [280, 420, 0, 0], [320, 236, 16, 16], [360, 640, 0, 0],
+      [600, 320, 16, 16], [740, 236, 32, 18], [844, 390, 44, 10], [915, 412, 28, 28],
+    ] as const;
+    for (const [width, height, left, right] of sizes) {
+      await page.setViewportSize({ width, height: height + 56 });
+      await page.locator("#view").evaluate((el, h) => {
+        el.style.height = h + "px";
+        el.style.display = "block";
+      }, height);
+      await hostEvent(page, "ui/notifications/host-context-changed", { safeAreaInsets: { left, right, top: 4, bottom: 18 } });
+      await expect(view.locator("body")).toHaveCSS("padding-left", left + "px");
+      for (const step of [1, 2, 3, 4]) {
+        const problems = await view.locator("#app").evaluate(() => {
+          const stage = document.querySelector("figure")!.getBoundingClientRect();
+          const controls = [...document.querySelectorAll("button")].map(el => el.getBoundingClientRect());
+          const parts = [...document.querySelectorAll(".hotspot")].map(el => el.getBoundingClientRect());
+          const errors: string[] = [];
+          if (document.documentElement.scrollWidth > window.innerWidth) errors.push("overflow");
+          if (controls.some(b => b.width > 0 && Math.min(b.width, b.height) < 43.95)) errors.push("target");
+          if (parts.some(b => b.left < stage.left - 1 || b.right > stage.right + 1 || b.top < stage.top || b.bottom > stage.bottom)) errors.push("clip");
+          if (parts.some((a, i) => parts.slice(i + 1).some(b => a.right > b.left && a.left < b.right && a.top < b.bottom && a.bottom > b.top))) errors.push("overlap");
+          return errors;
+        });
+        expect(problems, width + "×" + height + " step " + step).toEqual([]);
+        await view.locator("#next").tap();
+      }
+      await expect(view.locator("#app")).toHaveAttribute("data-step", "1");
+    }
+  } finally { await client.close(); }
+});
+
+test("older ChatGPT bridge can switch on request and keep the selected scene", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    // No MCP handshake. Simulate only documented window.openai fields in the sandbox.
+    await page.addInitScript(output => {
+      if (window === window.parent) return;
+      const bridge = {
+        toolOutput: output, displayMode: "fullscreen", requests: [] as string[],
+        requestDisplayMode: async ({ mode }: { mode: string }) => {
+          bridge.requests.push(mode);
+          bridge.displayMode = mode;
+          window.dispatchEvent(new Event("openai:set_globals"));
+          return { mode };
+        },
+      };
+      Object.defineProperty(window, "openai", { value: bridge });
+    }, initial.structuredContent);
+    await mount(page, html, initial, "yes", undefined, { legacy: true });
+    const view = page.frameLocator("#view");
+    await view.locator("#next").tap();
+    await view.locator("button[data-part=cell]").tap();
+    const picture = await view.locator("#diagram").innerHTML();
+    const requests = () => view.locator("body").evaluate(() => (window.openai as { requests?: string[] })?.requests);
+    expect(await requests()).toEqual([]);
+    await view.locator("#request-inline").tap();
+    await expect(view.locator("#request-inline")).toBeHidden();
+    expect(await requests()).toEqual(["inline"]);
+    expect(await view.locator("#diagram").innerHTML()).toBe(picture);
+    await expect(view.locator("#app")).toHaveAttribute("data-step", "2");
+    await expect(view.locator("#app")).toHaveAttribute("data-selected", "cell");
   } finally { await client.close(); }
 });

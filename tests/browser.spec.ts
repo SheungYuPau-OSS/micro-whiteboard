@@ -178,12 +178,16 @@ test("copy only writes on a tap and a delayed result cannot overwrite a newer se
   expect(await writes()).toEqual([]);
   await page.locator("#copy").click();
   expect((await writes())[0]).toContain("读出电路");
+  await page.locator("#select-prompt").click();
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe((await writes())[0]);
+  expect(await writes()).toHaveLength(1);
   await page.locator("button[data-part=cell]").click();
   await finish();
   await expect(page.locator("#prompt-panel")).toBeHidden();
   await page.locator("#copy").click();
   await finish();
   await expect(page.locator("#copy-status")).toContainText("已复制");
+  await expect(page.locator("#select-prompt")).toBeHidden();
   await expect(page.locator("#prompt")).toContainText("存储单元");
   const saved = await writes();
   expect(saved.length).toBe(2);
