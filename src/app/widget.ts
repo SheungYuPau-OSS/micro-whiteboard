@@ -1,33 +1,109 @@
 import { App, PostMessageTransport, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import { BoardView } from "./view.ts";
-import { modelContext, snapshot, type Board } from "../shared/board.ts";
+import { modelContext, parsePacket, snapshot, type Board, type Packet } from "../shared/board.ts";
 
 type Bridge = {
   toolOutput?: unknown;
   widgetState?: { privateContent?: unknown } | null;
   setWidgetState?: (state: Record<string, unknown>) => void;
+  displayMode?: string;
+  requestDisplayMode?: (params: { mode: "inline" }) => Promise<{ mode?: string } | void>;
 };
 declare global { interface Window { openai?: Bridge } }
 
 const app = new App({ name: "ssd-whiteboard", version: __VERSION__ },
   { availableDisplayModes: ["inline", "fullscreen"] },
   { autoResize: true, strict: true, allowUnsafeEval: false });
+const root = document.documentElement;
+const requestInline = document.querySelector<HTMLButtonElement>("#request-inline")!;
+const displayStatus = document.getElementById("display-status")!;
+const loading = document.getElementById("loading")!;
+const startHere = document.querySelector<HTMLButtonElement>("#start-here")!;
 let ready = false;
+let initialized = false;
 let closed = false;
 let updateNumber = 0;
+let displayRequest = 0;
+let mode: McpUiHostContext["displayMode"];
+let modes: McpUiHostContext["availableDisplayModes"];
+let early: Packet | null = null;
 const page = new BoardView(publish);
 page.setConnection("waiting");
+loading.hidden = false;
+// A missing or delayed result isn't an instruction to replace the previous cursor.
+let fallback: number | undefined;
+startHere.onclick = () => { if (!closed) page.start(); };
+
+let modeTimer: number | undefined;
+function endRequest() {
+  displayRequest++;
+  window.clearTimeout(modeTimer);
+  requestInline.disabled = false;
+}
+
+function updateMode() {
+  const fullscreen = (mode ?? window.openai?.displayMode) === "fullscreen";
+  root.dataset.fullscreen = String(fullscreen);
+  // Respect the MCP host's list, including an explicitly empty one. Use the
+  // ChatGPT bridge only for legacy views without an MCP connection.
+  const supported = ready ? modes?.includes("inline") : typeof window.openai?.requestDisplayMode === "function";
+  requestInline.hidden = !fullscreen || !supported;
+  if (requestInline.hidden) {
+    endRequest();
+    displayStatus.hidden = true;
+  }
+}
 
 function style(info?: Partial<McpUiHostContext>) {
-  if (!info) return;
-  const root = document.documentElement;
-  if (info.theme === "dark" || info.theme === "light") root.dataset.theme = info.theme;
+  if (closed) return;
+  if (info?.theme === "dark" || info?.theme === "light") root.dataset.theme = info.theme;
+  if (info?.displayMode) mode = info.displayMode;
+  if (info?.availableDisplayModes) modes = info.availableDisplayModes;
+  updateMode();
   for (const side of ["top", "right", "bottom", "left"] as const) {
-    const px = info.safeAreaInsets?.[side];
+    const px = info?.safeAreaInsets?.[side];
     if (typeof px === "number" && Number.isFinite(px)) {
       root.style.setProperty("--safe-" + side, Math.min(320, Math.max(0, px)) + "px");
     }
   }
+}
+
+// Only on a tap. A host can keep fullscreen, decline, or change modes independently.
+requestInline.onclick = async () => {
+  if (closed || requestInline.hidden || requestInline.disabled) return;
+  const id = ++displayRequest;
+  requestInline.disabled = true;
+  displayStatus.hidden = true;
+  function finish(inline: boolean) {
+    if (closed || id !== displayRequest) return;
+    endRequest();
+    if (inline) {
+      mode = "inline";
+      updateMode();
+    } else {
+      displayStatus.textContent = "宿主未确认内嵌。可在手机浏览器打开 ChatGPT 查看完整对话。";
+      displayStatus.hidden = false;
+    }
+  }
+  try {
+    if (ready) {
+      const result = await app.requestDisplayMode({ mode: "inline" }, { timeout: 2200 });
+      finish(result.mode === "inline");
+    } else {
+      modeTimer = window.setTimeout(() => finish(false), 2300);
+      const result = await window.openai?.requestDisplayMode?.({ mode: "inline" });
+      finish(result?.mode === "inline" || window.openai?.displayMode === "inline");
+    }
+  } catch { finish(false); }
+};
+
+function syncLegacy(event: Event) {
+  if (closed || ready || !initialized) return;
+  const actual = window.openai?.displayMode;
+  if (actual === "fullscreen" || actual === "inline") mode = actual;
+  updateMode();
+  const globals = (event as CustomEvent<{ globals?: Bridge }>).detail?.globals;
+  if (!page.state || globals?.toolOutput) page.accept(window.openai?.toolOutput);
 }
 
 function saveLegacy(board: Board) {
@@ -38,7 +114,9 @@ function saveLegacy(board: Board) {
 }
 
 function publish(board: Board) {
-  if (closed) return;
+  window.clearTimeout(fallback);
+  loading.hidden = true;
+  if (closed || !initialized) return;
   const id = ++updateNumber;
   const caps = ready ? app.getHostCapabilities() : undefined;
   if (caps?.viewState && !caps.viewState.readOnly) {
@@ -58,12 +136,19 @@ function publish(board: Board) {
 }
 
 app.ontoolresult = result => {
-  if (!closed && !result.isError) page.accept(result.structuredContent);
+  if (closed || result.isError) return;
+  const packet = parsePacket(result.structuredContent);
+  if (!packet) return;
+  if (initialized) page.accept(packet);
+  else if (!early || packet.action !== "open") early = packet;
 };
 app.onhostcontextchanged = style;
 app.onteardown = async () => {
-  page.stop();
   closed = true;
+  window.clearTimeout(fallback);
+  endRequest();
+  window.removeEventListener("openai:set_globals", syncLegacy);
+  page.stop();
   return {};
 };
 
@@ -72,16 +157,20 @@ async function start() {
     try {
       await app.connect(new PostMessageTransport(window.parent, window.parent), { timeout: 2600 });
       ready = true;
-      const context = app.getHostContext();
-      style(context);
-      page.restoreSaved(context?.viewState);
-    } catch { page.setConnection("manual"); }
+    } catch { if (!closed) page.setConnection("manual"); }
   }
   if (closed) return;
-  // An existing saved view takes precedence over an initial "open" replay.
+  const context = ready ? app.getHostContext() : undefined;
+  style(context);
+  // Restore before replay and send just the final, validated scene to the host.
+  page.restoreSaved(context?.viewState);
   page.restoreSaved(window.openai?.widgetState?.privateContent);
-  if (window.openai?.toolOutput) page.accept(window.openai.toolOutput);
-  if (!ready) page.start();
-  else window.setTimeout(() => { if (!closed) page.start(); }, 1600);
+  page.accept(early ?? window.openai?.toolOutput);
+  early = null;
+  if (window.parent === window || context?.toolInfo?.tool.name === "show_ssd_board") page.start();
+  initialized = true;
+  if (!ready) window.addEventListener("openai:set_globals", syncLegacy);
+  if (page.state) publish(page.state);
+  else fallback = window.setTimeout(() => { if (!closed && !page.state) startHere.hidden = false; }, ready ? 900 : 0);
 }
 void start();

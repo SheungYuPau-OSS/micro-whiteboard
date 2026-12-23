@@ -31,6 +31,7 @@ export class BoardView {
   private animation = 0;
   private lastTime = 0;
   private pendingCopy = 0;
+  private stopped = false;
   private connected: Connection = "local";
   private readonly stage = byId("diagram");
   private readonly guide = byId("guide-panel") as HTMLDialogElement;
@@ -61,6 +62,7 @@ export class BoardView {
       const sample = el.dataset.sample;
       if (sample === "low" || sample === "high") this.act({ type: "sample", sample });
     }));
+    byId("version").textContent = "v" + __VERSION__;
     byId("model").textContent = modelNote;
     byId("scope").textContent = scopeNote;
     button("guide").onclick = () => { this.act({ type: "pause" }); this.guide.showModal(); };
@@ -72,6 +74,7 @@ export class BoardView {
     };
     button("play").onclick = () => this.act({ type: this.board?.playing ? "pause" : "play" });
     button("copy").onclick = () => void this.copy();
+    button("select-prompt").onclick = () => this.selectPrompt();
     this.stage.onclick = event => {
       if (!(event.target instanceof Element) || !this.board) return;
       const id = event.target.closest("[data-part]")?.getAttribute("data-part");
@@ -97,6 +100,7 @@ export class BoardView {
 
   setConnection(mode: Connection) {
     this.connected = mode;
+    byId("host-guide").hidden = mode === "local";
     byId("mode").textContent = modes[mode];
     byId("hint").textContent = hints[mode];
   }
@@ -106,13 +110,19 @@ export class BoardView {
     const board = receive(this.board, packet, motion.matches);
     if (board !== this.board) this.update(board);
   }
-  stop() { this.act({ type: "pause" }); cancelAnimationFrame(this.animation); }
+  stop() {
+    this.act({ type: "pause" });
+    this.stopped = true;
+    this.pendingCopy++;
+    cancelAnimationFrame(this.animation);
+  }
   private act(action: Change) {
     if (!this.board) return;
     const board = transition(this.board, action, motion.matches);
     if (board !== this.board) this.update(board);
   }
   private update(board: Board) {
+    if (this.stopped) return;
     this.board = board;
     this.pendingCopy++;
     byId("prompt-panel").hidden = true;
@@ -216,26 +226,37 @@ export class BoardView {
     byId("hint").textContent = hints[this.connected];
     this.frame(scene.frame);
   }
+  private selectPrompt() {
+    if (this.stopped || byId("prompt-panel").hidden) return;
+    const range = document.createRange();
+    range.selectNodeContents(byId("prompt"));
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
   private async copy() {
-    if (!this.board) return;
+    if (!this.board || this.stopped) return;
     this.act({ type: "pause" });
     const request = ++this.pendingCopy;
     const phrase = copyPrompt(this.board.scene);
     byId("prompt").textContent = phrase;
     byId("prompt-panel").hidden = false;
     byId("hint").hidden = true;
-    byId("copy-status").textContent = "如未复制，请长按下方文字手动复制。";
+    button("select-prompt").hidden = false;
+    byId("copy-status").textContent = "如未复制，请长按下方文字复制。";
+    // Scroll only this view, never the outer chat or its composer.
+    const panel = byId("prompt-panel").getBoundingClientRect();
+    const bottom = window.innerHeight - (parseFloat(getComputedStyle(document.body).paddingBottom) || 0);
+    if (panel.bottom > bottom) window.scrollBy(0, Math.min(panel.top, panel.bottom - bottom + 4));
     try {
       await navigator.clipboard.writeText(phrase);
-      if (request === this.pendingCopy) byId("copy-status").textContent = "已复制。请粘贴到 ChatGPT 输入框，确认后发送。";
+      if (request !== this.pendingCopy) return;
+      button("select-prompt").hidden = true;
+      byId("copy-status").textContent = "已复制。请粘贴到 ChatGPT 输入框，确认后发送。";
     } catch {
       if (request !== this.pendingCopy) return;
-      const range = document.createRange();
-      range.selectNodeContents(byId("prompt"));
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-      byId("copy-status").textContent = "此处无法直接复制。请长按或选中下方文字复制。";
+      byId("copy-status").textContent = "无法直接复制。请长按下方文字复制。";
+      this.selectPrompt();
     }
   }
 }

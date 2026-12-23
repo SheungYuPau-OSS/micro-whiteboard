@@ -21,6 +21,7 @@
         微观白板
       </div>
       <span id="mode" class="mode">离线演示</span>
+      <button type="button" class="quiet" id="request-inline" hidden>请求内嵌</button>
       <button id="guide" class="quiet" type="button" aria-haspopup="dialog">
         <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M7.7 7.8c.1-3.1 5.1-3.1 4.8-.1-.1 1.6-2.5 1.9-2.5 3.4M10 14h.01"/></svg>
         读图说明</button>
@@ -28,6 +29,11 @@
     <h1>SSD 怎样读出一个比特？</h1>
     <ol class="steps" aria-label="课程进度"></ol>
   </header>
+  <p id="display-status" role="status" hidden></p>
+  <div id="loading" hidden>
+    <p role="status">正在接收课程画面…</p>
+    <button id="start-here" type="button" hidden>从第 1 步开始</button>
+  </div>
   <div class="layout">
     <div class="visual">
       <figure aria-label="可以点选的部件示意图">
@@ -71,7 +77,10 @@
         <div class="topics" role="group" aria-label="本步讲解方式"></div>
         <p id="answer" hidden aria-live="polite"></p>
         <div id="prompt-panel" hidden>
-          <p id="copy-status" role="status"></p>
+          <div class="copy-row">
+            <p id="copy-status" role="status"></p>
+            <button id="select-prompt" type="button" class="quiet" hidden>全选</button>
+          </div>
           <p id="prompt" tabindex="0"></p>
         </div>
         <p id="hint" class="hint"></p>
@@ -81,10 +90,11 @@
   <footer>单步演示，讲完即停。<span> · </span>每个 SLC 单元存 1 比特，TLC 存 3 比特，QLC 存 4 比特。</footer>
 </main>
 <dialog aria-labelledby="guide-title" id="guide-panel">
-  <h2 id="guide-title">读图说明</h2>
+  <h2 id="guide-title">读图说明 <small id="version"></small></h2>
   <p>点图里的部件或名称会暂停演示。点「上一步」回看，点「下一步」才往前走。重播只演示当前一步。</p>
   <p id="model"></p>
   <p id="scope"></p>
+  <p id="host-guide" hidden>图上的解答来自本课。完整回复请在 ChatGPT 对话里看。若客户端单独打开面板，可试试手机浏览器中的 ChatGPT。</p>
   <p>想接着问？点「复制追问」，粘贴到 ChatGPT 原输入框后发送，也可以自己打字或用听写转文字。白板不接收录音。</p>
   <button type="button" class="primary" id="close-guide">回到白板</button>
 </dialog>

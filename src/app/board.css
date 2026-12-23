@@ -38,7 +38,6 @@ button svg, .instruction svg { width: 1.12rem; height: 1.12rem; fill: none; stro
 button.primary { background: var(--accent); color: white; border-color: transparent; }
 button.quiet { color: var(--link); font-size: .875rem; border: 0; background: transparent; padding: 0 .2rem; border-radius: 7px; }
 main { max-width: 680px; margin: 0 auto; padding: .38rem clamp(12px, 4vw, 26px) 1rem; }
-main[aria-busy=true] .layout { visibility: hidden; }
 .mast { display: flex; gap: .65rem; align-items: center; }
 .brand { display: flex; align-items: center; gap: .45rem; font-size: 1rem; font-weight: 750; }
 .brand svg { color: #112f46; }
@@ -118,7 +117,7 @@ h3 { font-size: .94rem; font-weight: 700; color: var(--accent-ink); gap: .55rem;
 #prompt { user-select: all; -webkit-user-select: all; padding: .55rem .65rem; border-radius: 9px; background: var(--paper); margin-top: .4rem; }
 .hint { font-size: .875rem; color: var(--muted); line-height: 1.55; margin-top: .65rem; }
 footer { margin: 1rem 0 0; color: var(--muted); font-size: .8125rem; line-height: 1.7; }
-dialog { background: var(--shell); color: var(--ink); border: none; padding: 1.35rem; border-radius: 20px; max-width: min(92vw, 490px); max-height: 86dvh; }
+dialog { background: var(--shell); color: var(--ink); border: none; padding: 1.35rem; border-radius: 20px; overflow: auto; }
 dialog::backdrop { background: #081a2b88; }
 dialog p { margin: .72rem 0; }
 dialog button { width: 100%; }
@@ -179,4 +178,72 @@ dialog button { width: 100%; }
 @media (max-width: 849px) {
   .notes { display: flex; flex-direction: column; }
   main[data-explaining=true] .ask { order: -1; margin-bottom: .85rem; }
+}
+
+/* The host owns the composer. Keep a single scrolling document inside its frame. */
+#version { font-size: .8125rem; font-weight: 500; color: var(--muted); }
+#request-inline { margin-left: auto; }
+#request-inline:not([hidden]) + #guide { margin-left: 0; }
+#request-inline:not([hidden]) { white-space: nowrap; }
+#display-status, #loading { margin: .2rem 0 .55rem; font-size: .875rem; color: var(--muted); }
+#loading button { margin-top: .45rem; }
+#app[aria-busy=true] :is(.layout, footer) { display: none; }
+.copy-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+#select-prompt { flex: none; min-width: 48px; background: var(--wash); }
+#prompt-panel { padding-top: .25rem; }
+#prompt { margin-top: .25rem; line-height: 1.52; }
+dialog {
+  max-height: min(86dvh, max(110px, 100dvh - var(--safe-top) - var(--safe-bottom) - .5rem));
+  max-width: min(490px, 92vw, max(230px, 100vw - var(--safe-left) - var(--safe-right) - .5rem));
+}
+@media (max-width: 480px) {
+  .mast:has(#request-inline:not([hidden])) .mode { display: none; }
+  .mast { flex-wrap: wrap; row-gap: 0; }
+}
+@media (max-width: 599px) {
+  :root[data-fullscreen=true] main { padding-top: 0; }
+  :root[data-fullscreen=true] h1 { font-size: 1.2rem; margin: .08rem 0 .45rem; }
+  :root[data-fullscreen=true] .steps { margin-bottom: .52rem; }
+  :root[data-fullscreen=true] .control { margin-block: .42rem .55rem; }
+  :root[data-fullscreen=true] .ask { padding: 0 .7rem .7rem; }
+  :root[data-fullscreen=true] .topics { margin-top: .35rem; }
+  :root[data-fullscreen=true] #answer { margin-top: .45rem; padding-top: .42rem; }
+}
+/* Only a constrained fullscreen view uses this layout. An inline iframe's
+   height can follow its contents, so never use its height to choose columns. */
+@media (min-width: 600px) and (max-width: 1024px) and (max-height: 520px) {
+  :root[data-fullscreen=true] body { container-type: inline-size; }
+  @container (min-width: 568px) {
+    main { max-width: 960px; padding: 0 10px .6rem; }
+    header { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; row-gap: 0; min-height: 44px; }
+    .mast { display: contents; }
+    .brand { font-size: 0; gap: 0; }
+    .brand svg { width: 24px; height: 24px; }
+    h1 { margin: 0; font-size: 1rem; }
+    .mode { display: none; }
+    .steps { margin: 0; display: block; }
+    .steps li { padding: 0; font-size: .875rem; }
+    .steps li::after, .steps li:not([aria-current]) { display: none; }
+    #request-inline, #guide { order: 1; }
+    .layout {
+      display: grid; align-items: start; gap: 12px;
+      grid-template-columns: min(49%, clamp(278px, (100dvh - var(--safe-top) - var(--safe-bottom) - 150px) * 1.55, 405px)) minmax(0, 1fr);
+    }
+    figure { border-radius: 14px; }
+    figcaption, .stage-bottom { font-size: .8125rem; padding: 2px .7rem; line-height: 1.36; }
+    .instruction { font-size: .8125rem; }
+    #diagram { margin: 0 auto; }
+    .control { margin: 6px 0 0; gap: 6px; font-size: .9375rem; }
+    .control button { min-height: 44px; }
+    .notes { display: flex; flex-direction: column; gap: .5rem; }
+    main[data-explaining=true] .ask { order: -1; margin: 0; }
+    .summary { padding: 0 .15rem; }
+    h2 { font-size: 1.0625rem; }
+    #description, #answer, #prompt { font-size: .9375rem; line-height: 1.5; }
+    #samples, #description, .topics, .hint { margin-top: .28rem; }
+    .ask { padding: 0 .7rem .5rem; border-radius: 14px; }
+    #question { font-size: 1rem; margin-top: 0; }
+    #answer, #prompt-panel { margin-top: .35rem; padding-top: .35rem; }
+    footer { margin-top: .5rem; padding-top: .3rem; }
+  }
 }
