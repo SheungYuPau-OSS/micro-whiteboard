@@ -27,12 +27,17 @@ let displayRequest = 0;
 let mode: McpUiHostContext["displayMode"];
 let modes: McpUiHostContext["availableDisplayModes"];
 let early: Packet | null = null;
+let cancelled = false;
 const page = new BoardView(publish);
 page.setConnection("waiting");
 loading.hidden = false;
 // A missing or delayed result isn't an instruction to replace the previous cursor.
 let fallback: number | undefined;
-startHere.onclick = () => { if (!closed) page.start(); };
+startHere.onclick = () => {
+  if (closed || page.state) return;
+  cancelled = true; // A belated result must not override a deliberate fresh start.
+  page.start();
+};
 
 let modeTimer: number | undefined;
 function endRequest() {
@@ -113,17 +118,27 @@ function saveLegacy(board: Board) {
   } catch { /* Local controls remain usable in a read-only or older host. */ }
 }
 
+async function saveState(board: Board, id: number, timeout = 2000) {
+  const feature = ready ? app.getHostCapabilities()?.viewState : undefined;
+  if (!feature) return saveLegacy(board);
+  if (feature.readOnly) return;
+  const state = snapshot(board);
+  if (feature.maxBytes !== undefined && new TextEncoder().encode(JSON.stringify(state)).length > feature.maxBytes) return;
+  try {
+    await app.setViewState(state, { timeout });
+  } catch {
+    // A rejected old save must never replace a later selection on a legacy bridge.
+    if (!closed && updateNumber === id) saveLegacy(board);
+  }
+}
+
 function publish(board: Board) {
   window.clearTimeout(fallback);
   loading.hidden = true;
   if (closed || !initialized) return;
   const id = ++updateNumber;
   const caps = ready ? app.getHostCapabilities() : undefined;
-  if (caps?.viewState && !caps.viewState.readOnly) {
-    void app.setViewState(snapshot(board), { timeout: 2000 }).catch(() => {
-      if (!closed && updateNumber === id) saveLegacy(board);
-    });
-  } else if (!caps?.viewState) saveLegacy(board);
+  void saveState(board, id);
   if (!caps?.updateModelContext?.structuredContent) {
     page.setConnection("manual");
     return;
@@ -135,8 +150,18 @@ function publish(board: Board) {
     .catch(() => { if (!closed && id === updateNumber) page.setConnection("manual"); });
 }
 
+app.addEventListener("toolinput", () => { cancelled = false; });
+app.addEventListener("toolcancelled", () => {
+  if (closed) return;
+  cancelled = true;
+  early = null;
+  if (!page.state) {
+    loading.querySelector("p")!.textContent = "本次调用已取消。可回到原白板继续。";
+    startHere.hidden = false;
+  }
+});
 app.ontoolresult = result => {
-  if (closed || result.isError) return;
+  if (closed || cancelled || result.isError) return;
   const packet = parsePacket(result.structuredContent);
   if (!packet) return;
   if (initialized) page.accept(packet);
@@ -148,7 +173,10 @@ app.onteardown = async () => {
   window.clearTimeout(fallback);
   endRequest();
   window.removeEventListener("openai:set_globals", syncLegacy);
+  const playing = page.state?.playing;
   page.stop();
+  // A last bounded save if the host closes a moving view without pagehide.
+  if (playing && page.state) await saveState(page.state, ++updateNumber, 500);
   return {};
 };
 
@@ -165,9 +193,11 @@ async function start() {
   // Restore before replay and send just the final, validated scene to the host.
   page.restoreSaved(context?.viewState);
   page.restoreSaved(window.openai?.widgetState?.privateContent);
-  page.accept(early ?? window.openai?.toolOutput);
+  if (!cancelled) {
+    page.accept(early ?? window.openai?.toolOutput);
+    if (window.parent === window || context?.toolInfo?.tool.name === "show_ssd_board") page.start();
+  }
   early = null;
-  if (window.parent === window || context?.toolInfo?.tool.name === "show_ssd_board") page.start();
   initialized = true;
   if (!ready) window.addEventListener("openai:set_globals", syncLegacy);
   if (page.state) publish(page.state);

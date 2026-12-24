@@ -59,6 +59,8 @@ figure {
 figcaption, .stage-bottom { display: flex; align-items: center; justify-content: space-between; color: #d5e7f2; gap: 3px; }
 figcaption { padding: .85rem .95rem 0; font-weight: 600; font-size: .875rem; }
 .instruction { color: #a9c6d8; display: flex; align-items: center; gap: .28rem; font-weight: 500; font-size: .8125rem; }
+#inset-cue { color: var(--mint); font-size: .8125rem; }
+figcaption:has(#inset-cue:not([hidden])) .instruction { display: none; }
 .stage-bottom { font-size: .8125rem; padding: 0 .95rem .72rem; color: #b0c9da; }
 #play-status { color: #a3e9d9; }
 .timeline { height: 3px; background: #4a6374; }
@@ -109,8 +111,8 @@ p { line-height: 1.67; overflow-wrap: anywhere; }
 h3 { font-size: .94rem; font-weight: 700; color: var(--accent-ink); gap: .55rem; }
 .target { background: currentColor; outline: 3px solid var(--wash); margin-left: .16rem; }
 #question { font-size: 1.0625rem; font-weight: 630; line-height: 1.5; }
-.topics { margin-top: .65rem; display: flex; gap: .4rem; }
-.topics button { border-radius: 10px; font-size: .875rem; font-weight: 560; background: transparent; padding: 0 .38rem; flex: 1; }
+.topics { margin-top: .65rem; }
+.topics button { border-radius: 10px; font-size: .875rem; font-weight: 560; background: transparent; }
 .topics button[aria-pressed=true] { background: var(--wash); color: var(--accent-ink); border-color: var(--wash); font-weight: 700; }
 #answer, #prompt-panel { margin-top: .7rem; border-top: 1px solid var(--rule); padding-top: .65rem; }
 #copy-status { font-weight: 600; color: var(--accent-ink); font-size: .875rem; }
@@ -177,7 +179,7 @@ dialog button { width: 100%; }
 /* Retain the diagram position. Bring the selected question next to it on a phone. */
 @media (max-width: 849px) {
   .notes { display: flex; flex-direction: column; }
-  main[data-explaining=true] .ask { order: -1; margin-bottom: .85rem; }
+  main:is([data-explaining=true],:has(#inset-panel:not([hidden]))) .ask { order: -1; margin-bottom: .85rem; }
 }
 
 /* The host owns the composer. Keep a single scrolling document inside its frame. */
@@ -236,7 +238,7 @@ dialog {
     .control { margin: 6px 0 0; gap: 6px; font-size: .9375rem; }
     .control button { min-height: 44px; }
     .notes { display: flex; flex-direction: column; gap: .5rem; }
-    main[data-explaining=true] .ask { order: -1; margin: 0; }
+    main:is([data-explaining=true],:has(#inset-panel:not([hidden]))) .ask { order: -1; margin: 0; }
     .summary { padding: 0 .15rem; }
     h2 { font-size: 1.0625rem; }
     #description, #answer, #prompt { font-size: .9375rem; line-height: 1.5; }
@@ -246,4 +248,32 @@ dialog {
     #answer, #prompt-panel { margin-top: .35rem; padding-top: .35rem; }
     footer { margin-top: .5rem; padding-top: .3rem; }
   }
+}
+
+/* The optional static diagram takes no space until opened. No overlays,
+   nested scrollers or height-based breakpoints inside an inline card. */
+.topics { display: grid; grid-template-columns: minmax(44px,.83fr) repeat(2,minmax(44px,1fr)) minmax(44px,.83fr); gap: .28rem; }
+.topics button { padding: .2rem .06rem; }
+#inset-toggle { color: var(--accent-ink); border-color: var(--accent-ink); }
+#inset-toggle[aria-expanded=true] { color: #fff; background: var(--accent); border-color: var(--accent); }
+#inset-panel { margin-top: .6rem; border-top: 1px solid var(--rule); padding-top: .5rem; }
+.inset-tools { display: flex; align-items: center; gap: .25rem; margin-bottom: .4rem; }
+#inset-choices { display: flex; flex: 1; gap: .2rem; }
+#inset-choices button { flex: 1 1 auto; min-width: 44px; font-size: .875rem; padding: .22rem .1rem; border-radius: 8px; border-color: transparent; }
+#inset-choices [aria-pressed=true] { background: var(--wash); color: var(--accent-ink); box-shadow: inset 0 -3px var(--accent-ink); }
+#inset-title { margin: .35rem 0; font-size: 1rem; line-height: 1.48; }
+#inset-chain {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none;
+  padding: .56rem .2rem .65rem; border-radius: 12px; color: #f1f8fc; background: #102b40;
+}
+#inset-chain li { text-align: center; font-size: .875rem; line-height: 1.4; position: relative; }
+#inset-chain svg { width: min(76%, 80px); margin: 0 auto .24rem; display: block; color: var(--mint); }
+#inset-chain li + li::before {
+  content: ""; position: absolute; width: .42rem; height: .42rem;
+  left: -.4rem; top: 30%; border: solid #aac6d9; border-width: 2px 2px 0 0; transform: rotate(45deg);
+}
+#inset-note { margin: .42rem 0 0; line-height: 1.54; }
+#inset-undo { min-width: 44px; font-weight: 500; }
+@media (max-width: 305px) {
+  .topics { gap: 3px; }
 }

@@ -5,6 +5,7 @@ import {
 import {
   stepNumbers, steps, parts, topics, topicLabels, detail, question, modelNote, scopeNote,
 } from "../content/lesson.ts";
+import { InsetView } from "./inset.ts";
 import { diagram } from "./illustration.ts";
 
 const byId = (id: string) => document.getElementById(id)!;
@@ -32,7 +33,9 @@ export class BoardView {
   private lastTime = 0;
   private pendingCopy = 0;
   private stopped = false;
+  private readonly lifecycle = new AbortController();
   private connected: Connection = "local";
+  private readonly inset: InsetView;
   private readonly stage = byId("diagram");
   private readonly guide = byId("guide-panel") as HTMLDialogElement;
   private readonly stepElements: HTMLLIElement[] = [];
@@ -55,9 +58,10 @@ export class BoardView {
       el.type = "button";
       el.textContent = topicLabels[topic];
       el.addEventListener("click", () => this.act({ type: "explain", topic: this.board?.scene.topic === topic ? null : topic }));
-      document.querySelector(".topics")!.append(el);
+      byId("inset-toggle").before(el);
       this.topics.set(topic, el);
     }
+    this.inset = new InsetView(topic => this.act({ type: "explain", topic }));
     this.sampleButtons.forEach(el => el.addEventListener("click", () => {
       const sample = el.dataset.sample;
       if (sample === "low" || sample === "high") this.act({ type: "sample", sample });
@@ -69,7 +73,7 @@ export class BoardView {
     button("close-guide").onclick = () => this.guide.close();
     button("previous").onclick = () => this.act({ type: "back" });
     button("next").onclick = () => {
-      if (this.board?.scene.step === 4) this.update(initialBoard(motion.matches));
+      if (this.board?.scene.step === 4) this.act({ type: "restart" });
       else this.act({ type: "next" });
     };
     button("play").onclick = () => this.act({ type: this.board?.playing ? "pause" : "play" });
@@ -81,11 +85,12 @@ export class BoardView {
       const part = steps[this.board.scene.step].visible.find(p => p === id);
       if (part) this.act({ type: "pick", part });
     };
+    const { signal } = this.lifecycle;
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) this.act({ type: "pause" });
-    });
-    window.addEventListener("pagehide", () => this.act({ type: "pause" }));
-    motion.addEventListener("change", () => { if (motion.matches) this.act({ type: "pause" }); });
+    }, { signal });
+    window.addEventListener("pagehide", () => this.act({ type: "pause" }), { signal });
+    motion.addEventListener("change", () => { if (motion.matches) this.act({ type: "pause" }); }, { signal });
   }
 
   start(saved?: unknown) {
@@ -99,6 +104,7 @@ export class BoardView {
   save(): Snapshot | undefined { return this.board ? snapshot(this.board) : undefined; }
 
   setConnection(mode: Connection) {
+    if (this.connected === mode && byId("hint").textContent === hints[mode]) return;
     this.connected = mode;
     byId("host-guide").hidden = mode === "local";
     byId("mode").textContent = modes[mode];
@@ -113,21 +119,31 @@ export class BoardView {
   stop() {
     this.act({ type: "pause" });
     this.stopped = true;
+    this.lifecycle.abort();
     this.pendingCopy++;
     cancelAnimationFrame(this.animation);
   }
   private act(action: Change) {
-    if (!this.board) return;
+    if (!this.board || this.stopped) return;
     const board = transition(this.board, action, motion.matches);
     if (board !== this.board) this.update(board);
   }
   private update(board: Board) {
     if (this.stopped) return;
+    if (document.hidden && board.playing) board = transition(board, { type: "pause" });
+    const old = this.board;
     this.board = board;
     this.pendingCopy++;
     byId("prompt-panel").hidden = true;
     byId("hint").hidden = false;
-    this.render(board);
+    const before = old?.scene;
+    const now = board.scene;
+    // When only a detail changes, preserve the original SVG, frame, answer
+    // and keyboard focus. The supplementary diagram is completely static.
+    if (!before || before.step !== now.step || before.sample !== now.sample ||
+        before.part !== now.part || before.frame !== now.frame || before.topic !== now.topic ||
+        old.playing !== board.playing) this.render(board);
+    this.inset.render(now);
     cancelAnimationFrame(this.animation);
     if (board.playing) {
       this.lastTime = performance.now();
