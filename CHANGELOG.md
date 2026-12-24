@@ -1,5 +1,13 @@
 # 变更记录 · Changelog
 
+## 0.2.0 · 2026-12-24 · 预发行
+
+- 默认沿用现有画面在聊天中解释。遇到具体卡点，能在八个部件间选用九种静态补图。支持直接选中某一环、撤回一次、收起和离线点选。
+- 补图复用主图、帧位置和原解答。工具游标可带最多三个前序步骤。拒绝过期与不相容的补图，处理取消、保存限制、后台暂停、延迟回执和旧快照。
+- 保留三项工具、内嵌首选项、原生输入框、复制回退、锁定依赖、MIT 和只读 CI。新增交互、资源开销与可访问性回归。上一版有 Android 内嵌实测，新版真机表现待复验。
+
+Ordinary questions should stay in chat. Nine optional visual explanations show intermediate causes without replacing the main diagram. A bounded cursor preserves earlier steps across supported views. Undo, offline access, delayed results, cancellation and legacy snapshots are covered by regression tests. Android and host model decisions still require testing on this build.
+
 ## 0.1.3 · 2026-12-24 · 预发行
 
 - 模型调用时首选内嵌，保留全屏能力。宿主支持时可点「请求内嵌」。Android 连续对话显示仍须真机验证。

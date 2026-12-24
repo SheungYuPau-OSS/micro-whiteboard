@@ -2,7 +2,7 @@
 
 Micro Whiteboard is a Chinese-language teaching tool that lets you explore technical questions one diagram at a time. Its first lesson, “How does an SSD read one bit?”, follows a signal from a NAND package to the sensing circuit in four original diagrams.
 
-**[Download the v0.1.3 prerelease HTML](https://github.com/SheungYuPau/micro-whiteboard/releases/download/v0.1.3/ssd-whiteboard-0.1.3.html) and open it in a browser.** The lesson works offline without an account or API key. If you have the source, [build the page locally](#build-and-run) first. Each animation stops after one step. Tap a labeled component to pause and read an explanation.
+**[Download the v0.2.0 prerelease HTML](https://github.com/SheungYuPau/micro-whiteboard/releases/download/v0.2.0/ssd-whiteboard-0.2.0.html) and open it in a browser.** The lesson works offline without an account or API key. If you have the source, [build the page locally](#build-and-run) first. Each animation stops after one step. Tap a labeled component to pause and read an explanation.
 
 This project was started and is maintained by @SheungYuPau. Suggestions and pull requests are welcome. The maintainer decides which changes to merge.
 
@@ -14,8 +14,9 @@ Use a JavaScript-capable browser. Some file preview apps disable scripts.
 
 1. Tap **暂停** (pause). The signal and timeline stop together. **继续演示** resumes this step and **重播** replays it.
 2. Tap **下一步** (next). On step 2, select **读出电路** (sense circuit) and then **打个比方** (analogy). The explanation changes while the picture stays in place.
-3. Pick **存储单元** (cell), compare low and high thresholds and move to step 3 to see what happens under the same read voltage.
-4. Step 4 shows the sensing result. **上一步** (back) restores the previous picture and selection within the same view. **从头看** explicitly starts over.
+3. Tap **拆开看** (look closer). Switch from **判高低** (sensing) to **位线放电** (bitline discharge). **撤回** restores one previous detail. **收起** closes the detail and keeps the original explanation.
+4. Pick **存储单元** (cell), compare low and high thresholds and move to step 3 to see what happens under the same read voltage.
+5. Step 4 shows the sensing result. **上一步** (back) restores the previous picture and selection within the same view. **从头看** explicitly starts over.
 
 Use Tab and Enter or Space for keyboard input. With reduced motion enabled, the lesson initially displays a still frame. The SLC example uses two threshold ranges for one bit. TLC and QLC use eight and sixteen ranges respectively. Bits per cell and the number of physical layers describe different properties. [Technical sources](docs/SOURCES.md)
 
@@ -33,9 +34,13 @@ Open [the local lesson](http://127.0.0.1:8787/). Stop with Ctrl+C. A POSIX shell
 
 ## Optional follow-up questions
 
-**v0.1.3 is a prerelease.** In a new conversation, select the plugin and ask ChatGPT to open the lesson. Check the version under **读图说明**. The board prefers inline display. If a fullscreen panel still appears, tap **请求内嵌** when available. The host may keep the panel open. Short landscape panels put the diagram beside the lesson notes.
+**v0.2.0 is a prerelease.** In a new conversation, select the plugin and ask ChatGPT to open the lesson. Check the version under **读图说明**. The board prefers inline display. If a fullscreen panel still appears, tap **请求内嵌** when available. The host may keep the panel open. Short landscape panels put the diagram beside the lesson notes.
 
-**Android in-thread display still needs device testing.** ChatGPT controls the composer, the conversation and how long replies remain visible. The board keeps its own lesson notes on screen. To read the full thread alongside the board, try ChatGPT in a mobile browser. Check the selection again after switching clients. This build still needs separate checks on a physical vivo phone for typed questions, dictation, carryover and replies after generation. [Acceptance and feedback](docs/INTEGRATION.md)
+**Start with the diagram you have.** On step 2, select the sense circuit and ask “只用原图说说它像什么。” (Use the existing picture and give me an analogy.) The intended response stays in chat. If the link between conduction and a voltage drop is unclear, ask “导通怎么反而让位线电压降低？请补画这一段。” A supporting host can add the missing discharge sequence. Ask for a text-only clarification to keep it still. Say “继续” only when ready to advance. Going back restores the selection and detail when history is available.
+
+The host model decides whether the current question needs one of nine authored visual explanations across eight components. It can ask for clarification or answer in prose. There is no learner score or fixed question count. Choose details directly when offline. A host may create a new card for a tool call. The lesson cannot edit the transcript.
+
+**Device evidence.** An Android user confirmed direct in-thread display on v0.1.3. The v0.2.0 build still needs physical checks for that behavior, full reply visibility, selection, typed follow-ups, dictation and the model’s choice of visual aids. ChatGPT controls the composer and the conversation. A mobile browser is an alternative. Check the selection after switching clients. [Acceptance and feedback](docs/INTEGRATION.md)
 
 A compatible local MCP Apps client can connect to `http://127.0.0.1:8787/mcp`. ChatGPT needs a separately configured, authorized plugin on a supported surface. This repository does not supply a shared production endpoint or plugin account. Mobile availability varies. [Integration and test checklist](docs/INTEGRATION.md)
 
@@ -57,14 +62,14 @@ Linux system libraries may require elevated permissions. With an existing browse
 
 | Concern | Files |
 | --- | --- |
-| Lesson | `src/content/lesson.ts` defines reviewed explanations, choices and parts. Keep [sources](docs/SOURCES.md) current. |
-| Visuals | `src/app/illustration.ts` draws SVG. `view.ts`, `board.css` and `shell.html` handle layouts, keyboard and taps. Offline and embedded adapters share one view. |
+| Lesson | `src/content/lesson.ts` defines reviewed explanations and parts. `src/content/insets.ts` maps parts to causal details. Keep [sources](docs/SOURCES.md) current. |
+| Visuals | `src/app/illustration.ts` draws the main SVG. `src/app/inset.ts` draws details from a finite set of symbols. `view.ts`, `board.css` and `shell.html` handle layouts, keyboard and taps. Offline and embedded adapters share one view. |
 | State and tools | `src/shared/board.ts` handles snapshots, navigation and stale replies. `src/mcp/` implements read-only tools and resources over HTTP, Worker and local stdio. |
 | Configuration | `plugin/` contains manifests. `.nvmrc`, `package*.json`, `tsconfig.json` and `scripts/` define the build. |
 | Regression and docs | `tests/`, `playwright.config.ts` and `.github/workflows/ci.yml` cover checks. Both READMEs, `docs/` and [the changelog](CHANGELOG.md) describe operation and limitations. |
 
 ## Privacy and licensing
 
-The offline app makes no network requests, captures no audio and never reads the clipboard. It saves only anonymous lesson progress in tab-scoped session storage where available, falling back to memory. The embedded version can send structured lesson state to a supporting host. Only bounded, validated tool inputs affect the view. The application stores no conversation and has no analytics service. The host handles sign-in, dictation, chat and infrastructure logs separately.
+The offline app makes no network requests, captures no audio and never reads the clipboard. It saves only anonymous lesson progress in tab-scoped session storage where available, falling back to memory. The embedded version can send structured lesson state, including up to three preceding steps, visible course text and available choices to a supporting host. Only bounded, validated tool inputs affect the view. The application stores no conversation and has no analytics service. The host handles sign-in, dictation, chat and infrastructure logs separately.
 
 The original code, lesson text and diagrams in this version are available under the [MIT License](LICENSE). Keep the copyright and permission notice when redistributing them. [Third-party dependencies and references](docs/SOURCES.md) retain their own terms. The npm `private: true` flag prevents accidental package publication. [Build and rollback](docs/RELEASE.md)
