@@ -190,6 +190,6 @@ export function modelContext(board: Board) {
     title: steps[step].title, playback: board.playing ? "playing" : "paused",
     visible: [steps[step].explain(sample), topic && detail(step, part, sample, topic), inset && insetFor(inset, sample).note].filter(Boolean),
     choices: Object.fromEntries(choices[part].map(id => [id, labels[id]])),
-    instruction: "默认就原图在聊天中回答，不调用工具。按提问判断缺哪一环，不推断水平。不清楚就先问。只有要求补图或现图难以说明明确卡点时，才用 explain_ssd_part 补一个匹配的 choices 项。已有图够用就不重复。照抄最新 cursor，明确要求才移动一步。",
+    instruction: "普通追问就在聊天里沿用原图解释，不调用工具。结合已知步骤和部件自然作答，不推断水平。要求补图或明确缺一环时，在当轮调用 explain_ssd_part 及匹配的 topic，附简明解释。优先原样传最新 cursor。后续轮若缺 cursor，省略它，仍可单独补图，不要求重选。仅明确要求时移动一步。",
   };
 }
