@@ -66,12 +66,12 @@ test("every visible part can be selected, questioned, copied and restored in bot
         assert.ok(copyPrompt(s.scene).includes(parts[part].name));
         assert.ok(copyPrompt(s.scene).includes("第 " + step + " 步"));
         assert.deepEqual(restore(JSON.parse(JSON.stringify(snapshot(s)))), s);
-        assert.deepEqual(modelContext(s).cursor, cursorOf(s.scene));
+        assert.deepEqual(modelContext(s).cursor, cursorOf(s.scene, s.trail));
         for (const topic of topics) {
           const packet = answer(s, topic);
           assert.deepEqual(parsePacket(packet), packet);
           const changed = receive(s, packet);
-          assert.deepEqual(changed.scene, { ...s.scene, topic, revision: s.scene.revision + 1 });
+          assert.deepEqual(changed.scene, { ...s.scene, topic, revision: s.scene.revision + Number(s.scene.topic !== topic) });
           assert.deepEqual(receive(null, packet).scene, changed.scene);
           assert.ok(detail(step, part, sample, topic).length > 10);
         }

@@ -47,6 +47,21 @@ async function verify(transport, modern) {
     assert.equal(resource.text, widget);
     const call = (name, args) => client.callTool({ name, arguments: args });
     const open = await call("show_ssd_board", {});
+    assert.equal(open.structuredContent.version, pkg.version);
+    assert.match(tools[1].description, /直接回答，不调用工具/);
+    const guided = { ...cursor, topic: "analogy", inset: "charge", history: [
+      { step: 2, part: "sense", sample: "low", frame: 510, revision: 6, inset: "decision", topic: "why" },
+    ] };
+    const threshold = await call("explain_ssd_part", { cursor: guided, topic: "threshold" });
+    assert.match(threshold.content[0].text, /读电压低于/);
+    assert.deepEqual(threshold.structuredContent.origin, guided);
+    const guidedState = receive(null, parsePacket(threshold.structuredContent));
+    assert.equal(guidedState.scene.inset, "threshold");
+    assert.equal(guidedState.scene.topic, "analogy");
+    assert.equal(guidedState.scene.prior, "charge");
+    const earlier = await call("control_ssd_board", { cursor: guided, action: "back" });
+    assert.equal(receive(null, parsePacket(earlier.structuredContent)).scene.inset, "decision");
+    assert.match(earlier.content[0].text, /第 2 步/);
     assert.equal(open.structuredContent.action, "open");
     assert.equal(receive(null, parsePacket(open.structuredContent)).scene.step, 1);
     const response = await call("explain_ssd_part", { cursor, topic: "why" });
@@ -65,6 +80,13 @@ async function verify(transport, modern) {
       ["explain_ssd_part", { cursor: { ...cursor, sample: "<invalid>" }, topic: "why" }],
       ["explain_ssd_part", { cursor, topic: "why", text: "unexpected" }],
       ["explain_ssd_part", { topic: "why" }],
+      ["explain_ssd_part", { cursor, topic: "decision" }],
+      ["explain_ssd_part", { cursor, topic: "undo" }],
+      ["explain_ssd_part", { cursor, topic: "<svg>" }],
+      ["explain_ssd_part", { cursor: { ...cursor, history: [cursor] }, topic: "charge" }],
+      ["explain_ssd_part", { cursor: { ...cursor, inset: "map" }, topic: "charge" }],
+      ["explain_ssd_part", { cursor: { ...cursor, history: [{ ...guided.history[0], extra: 1 }] }, topic: "charge" }],
+      ["explain_ssd_part", { cursor: { ...cursor, history: Array(4).fill(guided.history[0]) }, topic: "charge" }],
       ["control_ssd_board", { cursor, action: "reset" }],
       ["show_ssd_board", { unexpected: true }],
     ]) {

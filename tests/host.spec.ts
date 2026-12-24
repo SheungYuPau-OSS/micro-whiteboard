@@ -1,20 +1,23 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { expect, test, type Page } from "@playwright/test";
-import type { Cursor } from "../src/shared/board.ts";
+import type { Cursor, modelContext } from "../src/shared/board.ts";
 
 type Settings = {
   context?: Record<string, unknown>;
   displayReply?: "inline" | "fullscreen" | "reject" | "silent";
   defer?: boolean;
   legacy?: boolean;
+  storage?: { maxBytes: number; readOnly?: boolean };
+  delayFirst?: boolean;
 };
 type FakeHost = {
   capabilities?: { availableDisplayModes: string[] };
   requests: string[];
   steps: number[];
   tornDown?: boolean;
+  pending?: number | string;
   methods: string[];
-  context?: { cursor: Cursor };
+  context?: ReturnType<typeof modelContext>;
   saved?: Record<string, unknown>;
 };
 declare global { interface Window { hostTest: FakeHost } }
@@ -40,7 +43,7 @@ async function mount(page: Page, html: string, initial: unknown, mode: "yes" | "
         host.capabilities = params.appCapabilities;
         send({ id, result: {
           protocolVersion: params.protocolVersion, hostInfo: { name: "test-host", version: "1.0.0" },
-          hostCapabilities: { viewState: { maxBytes: 8192 }, ...(mode !== "no" ? { updateModelContext: { structuredContent: {} } } : {}) },
+          hostCapabilities: { viewState: settings.storage ?? { maxBytes: 8192 }, ...(mode !== "no" ? { updateModelContext: { structuredContent: {} } } : {}) },
           hostContext: { theme: "light", platform: "mobile", displayMode: "fullscreen",
             safeAreaInsets: { top: 4, bottom: 18, left: 0, right: 0 }, viewState: saved ?? null, ...settings.context },
         } });
@@ -52,7 +55,8 @@ async function mount(page: Page, html: string, initial: unknown, mode: "yes" | "
         else if (settings.displayReply !== "silent") send({ id, result: { mode: settings.displayReply ?? "fullscreen" } });
       } else if (method === "ui/update-model-context") {
         host.steps.push(params.structuredContent.cursor.step);
-        if (mode === "reject") send({ id, error: { code: -32601, message: "unavailable" } });
+        if (settings.delayFirst && host.steps.length === 1) host.pending = id;
+        else if (mode === "reject") send({ id, error: { code: -32601, message: "unavailable" } });
         else { host.context = params.structuredContent; send({ id, result: {} }); }
       } else if (method === "ui/set-view-state") {
         host.saved = params.state;
@@ -131,7 +135,7 @@ test("sandboxed MCP App · select → native-turn context → explanation → ex
     expect(host.methods).not.toContain("ui/message");
     expect(host.methods).not.toContain("tools/call");
     expect(host.methods).not.toContain("notifications/message");
-    expect(Object.keys(host.context!).sort()).toEqual(["cursor","instruction","lesson","partName","playback","title"]);
+    expect(Object.keys(host.context!).sort()).toEqual(["choices","cursor","instruction","lesson","partName","playback","title","visible"]);
     await mount(page, html, initial, "yes", host.saved);
     await expect(board).toHaveAttribute("data-step", "2");
     await expect(board).toHaveAttribute("data-selected", "sense");
@@ -438,5 +442,281 @@ test("older ChatGPT bridge can switch on request and keep the selected scene", a
     expect(await view.locator("#diagram").innerHTML()).toBe(picture);
     await expect(view.locator("#app")).toHaveAttribute("data-step", "2");
     await expect(view.locator("#app")).toHaveAttribute("data-selected", "cell");
+  } finally { await client.close(); }
+});
+
+const inline = { ...modes, displayMode: "inline" };
+const uiSettled = (page: Page) => page.evaluate(() => new Promise<void>(resolve =>
+  requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+const contextOf = (page: Page) => page.evaluate(() => window.hostTest.context!);
+
+test("ordinary reply stays outside the view, a missing mechanism updates only the inset", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    await mount(page, html, initial, "yes", undefined, { context: inline });
+    const view = page.frameLocator("#view");
+    await view.locator("#next").tap();
+    await view.locator("button[data-part=sense]").tap();
+    await expect.poll(async () => (await contextOf(page)).cursor.part).toBe("sense");
+    await uiSettled(page);
+    const selected = await contextOf(page);
+    expect(selected.instruction).toContain("不调用工具");
+    expect(selected.choices).toHaveProperty("discharge");
+    expect(selected.visible.join("")).toContain("判决基准");
+    const methods = () => page.evaluate(() => window.hostTest.methods.filter(m => m === "ui/update-model-context" || m === "ui/set-view-state"));
+    const before = await methods();
+    const watch = await view.locator("#app").evaluateHandle(root => {
+      const changes = { all: 0, main: 0 };
+      new MutationObserver(entries => {
+        changes.all += entries.length;
+        changes.main += entries.filter(entry => {
+          const el = entry.target instanceof Element ? entry.target : entry.target.parentElement;
+          return !!el?.closest("#diagram,#answer,#description,#elapsed");
+        }).length;
+      }).observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+      return changes;
+    });
+    // The test chooses the no-tool route. Only the synthetic parent changes.
+    await page.evaluate(() => {
+      const host = document.querySelector("#composer")!;
+      host.textContent = "只用原图说，它像什么？";
+      host.insertAdjacentText("afterend", "像按时读刻度的尺子，读出电路把比对结果记下来。");
+    });
+    await uiSettled(page);
+    expect(await watch.jsonValue()).toEqual({ all: 0, main: 0 });
+    expect(await methods()).toEqual(before);
+    expect(await contextOf(page)).toEqual(selected);
+    // “导通怎么会让位线电压降低？补画中间环节。” Only the ID goes to MCP.
+    const detail = await client.callTool({ name: "explain_ssd_part", arguments: { cursor: selected.cursor, topic: "discharge" } });
+    await notify(page, detail);
+    await expect(view.locator("#inset-note")).toContainText("电压下降");
+    await expect.poll(async () => (await contextOf(page)).cursor.inset).toBe("discharge");
+    const after = await contextOf(page);
+    await expect(view.locator("#inset-cue")).toHaveText("补图 · 位线放电");
+    await expect(view.locator(".instruction")).toBeHidden();
+    expect(after.cursor).toMatchObject({ ...selected.cursor, revision: selected.cursor.revision + 1 });
+    expect((await watch.jsonValue()).main).toBe(0);
+    await uiSettled(page);
+    const stable = await watch.jsonValue();
+    await notify(page, detail); // replay of the same packet
+    await notify(page, await client.callTool({ name: "explain_ssd_part", arguments: { cursor: after.cursor, topic: "discharge" } }));
+    await notify(page, initial);
+    await notify(page, { content: [], isError: true });
+    await uiSettled(page);
+    expect(await watch.jsonValue()).toEqual(stable);
+    expect((await methods()).length).toBe(before.length + 2);
+    expect(await page.evaluate(() => window.hostTest.requests)).toEqual([]);
+    expect(await page.evaluate(() => window.hostTest.methods.some(m => /ui\/message|tools\/call/.test(m)))).toBe(false);
+    await watch.dispose();
+    await view.locator("button[data-part=cell]").tap();
+    await notify(page, detail);
+    await uiSettled(page);
+    await expect(view.locator("#app")).toHaveAttribute("data-selected", "cell");
+    await expect(view.locator("#inset-panel")).toBeHidden();
+  } finally { await client.close(); }
+});
+
+test("fresh cards carry a prior selection and explanation across explicit next, back, undo and late replies", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const view = page.frameLocator("#view");
+    await mount(page, html, initial, "yes", undefined, { context: inline });
+    await view.locator("#next").tap();
+    await view.locator("button[data-part=cell]").tap();
+    await view.getByRole("button", { name: "打个比方" }).tap();
+    await view.locator("#inset-toggle").tap();
+    await expect.poll(async () => (await contextOf(page)).cursor.inset).toBe("charge");
+    const first = (await contextOf(page)).cursor;
+    const explain = (cursor: Cursor, topic: string) => client.callTool({ name: "explain_ssd_part", arguments: { cursor, topic } });
+    const turn = (cursor: Cursor, action: string) => client.callTool({ name: "control_ssd_board", arguments: { cursor, action } });
+    const threshold = await explain(first, "threshold");
+    await mount(page, html, threshold, "yes", undefined, { context: inline });
+    await expect(view.locator("#inset-note")).toContainText("读电压高于");
+    await expect(view.locator("#answer")).toContainText("门闩");
+    await expect.poll(async () => (await contextOf(page)).cursor.inset).toBe("threshold");
+    const next = await turn((await contextOf(page)).cursor, "next");
+    await mount(page, html, next, "yes", undefined, { context: inline });
+    await expect.poll(async () => (await contextOf(page)).cursor.step).toBe(3);
+    await expect(view.locator("#inset-panel")).toBeHidden();
+    const back = await turn((await contextOf(page)).cursor, "back");
+    await mount(page, html, back, "yes", undefined, { context: inline });
+    await expect.poll(async () => (await contextOf(page)).cursor.inset).toBe("threshold");
+    await expect(view.locator("#answer")).toContainText("门闩");
+    const current = (await contextOf(page)).cursor;
+    expect(current).toMatchObject({ step: 2, part: "cell", frame: first.frame, topic: "analogy", prior: "charge" });
+    const delayed = await explain(current, "string");
+    await notify(page, await explain(current, "undo"));
+    await expect.poll(async () => (await contextOf(page)).cursor.inset).toBe("charge");
+    await notify(page, delayed);
+    await notify(page, next);
+    await notify(page, threshold);
+    await uiSettled(page);
+    await expect(view.locator("[data-focus-id=charge]")).toHaveAttribute("aria-pressed", "true");
+    await notify(page, await explain((await contextOf(page)).cursor, "close"));
+    await expect(view.locator("#inset-panel")).toBeHidden();
+    await expect(view.locator("#app")).toHaveAttribute("data-step", "2");
+    await expect(view.locator("#answer")).toContainText("门闩");
+    expect(await page.evaluate(() => window.hostTest.requests)).toEqual([]);
+  } finally { await client.close(); }
+});
+
+test("cancelled work never replaces a chosen scene, even if a valid result arrives late", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    const view = page.frameLocator("#view");
+    await mount(page, html, initial, "yes", undefined, { defer: true });
+    await hostEvent(page, "ui/notifications/tool-cancelled", { reason: "user" });
+    await expect(view.locator("#loading")).toContainText("取消");
+    await notify(page, initial);
+    await uiSettled(page);
+    expect(await page.evaluate(() => window.hostTest.steps)).toEqual([]);
+    await view.locator("#start-here").tap();
+    await view.locator("#next").tap();
+    await view.locator("button[data-part=sense]").tap();
+    await expect.poll(async () => (await contextOf(page)).cursor.part).toBe("sense");
+    const cursor = (await contextOf(page)).cursor;
+    const result = await client.callTool({ name: "explain_ssd_part", arguments: { cursor, topic: "discharge" } });
+    await hostEvent(page, "ui/notifications/tool-input", { arguments: { cursor, topic: "discharge" } });
+    await hostEvent(page, "ui/notifications/tool-cancelled", { reason: "cancelled" });
+    await notify(page, result);
+    await uiSettled(page);
+    expect((await contextOf(page)).cursor).toEqual(cursor);
+    await expect(view.locator("#inset-panel")).toBeHidden();
+    await hostEvent(page, "ui/notifications/tool-input", { arguments: { cursor, topic: "discharge" } });
+    await notify(page, result);
+    await expect(view.locator("#inset-note")).toContainText("电压下降");
+  } finally { await client.close(); }
+});
+
+test("readonly and undersized host state permit local teaching but no storage writes", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    for (const storage of [{ maxBytes: 8192, readOnly: true }, { maxBytes: 64 }]) {
+      await mount(page, html, initial, "yes", undefined, { context: inline, storage });
+      const view = page.frameLocator("#view");
+      await view.locator("#next").tap();
+      await view.locator("button[data-part=sense]").tap();
+      await view.locator("#inset-toggle").tap();
+      await expect.poll(async () => (await contextOf(page)).cursor.inset).toBe("decision");
+      const { methods, saved } = await page.evaluate(() => window.hostTest);
+      expect(methods).not.toContain("ui/set-view-state");
+      expect(saved).toBeUndefined();
+    }
+  } finally { await client.close(); }
+});
+
+test("teardown persists the last active frame once, never starts a new turn", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    await mount(page, html, initial, "yes", undefined, { context: inline });
+    const view = page.frameLocator("#view");
+    await view.locator("#next").tap();
+    await view.locator("button[data-part=sense]").tap();
+    await view.locator("#inset-toggle").tap();
+    await view.locator("#play").tap();
+    await expect.poll(async () => (await contextOf(page)).playback).toBe("playing");
+    const context = await contextOf(page);
+    await expect.poll(() => view.locator("#elapsed").evaluate(el => el.style.transform))
+      .not.toEqual("scaleX(" + (context.cursor.frame / 6500) + ")");
+    await uiSettled(page);
+    const before = await page.evaluate(() => window.hostTest);
+    await hostEvent(page, "ui/resource-teardown", { reason: "navigation" });
+    await expect.poll(() => page.evaluate(() => window.hostTest.tornDown)).toBe(true);
+    const after = await page.evaluate(() => window.hostTest);
+    const saves = (host: FakeHost) => host.methods.filter(m => m === "ui/set-view-state").length;
+    expect(saves(after)).toBe(saves(before) + 1);
+    expect(after.steps).toEqual(before.steps);
+    expect((after.saved!.scene as Cursor).frame).toBeGreaterThan(context.cursor.frame);
+    await mount(page, html, initial, "yes", after.saved, { context: inline });
+    await expect.poll(async () => (await contextOf(page)).playback).toBe("paused");
+    await expect(view.locator("#inset-note")).toContainText("判决基准");
+    expect((await contextOf(page)).cursor.frame).toEqual((after.saved!.scene as Cursor).frame);
+  } finally { await client.close(); }
+});
+
+test("a stale model-context rejection cannot disable a newer selection after a small inline resize", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mount(page, html, initial, "yes", undefined, { context: inline, delayFirst: true });
+    const view = page.frameLocator("#view");
+    await view.locator("#next").tap();
+    await view.locator("button[data-part=cell]").tap();
+    await view.locator("#inset-toggle").tap();
+    await expect.poll(async () => (await contextOf(page)).cursor.inset).toBe("charge");
+    await page.setViewportSize({ width: 320, height: 292 });
+    await page.evaluate(() => {
+      const frame = document.querySelector<HTMLIFrameElement>("#view")!;
+      frame.style.height = "236px";
+      frame.style.display = "block";
+      frame.contentWindow!.postMessage({ jsonrpc: "2.0", id: window.hostTest.pending, error: { code: -32603, message: "old" } }, "*");
+    });
+    await uiSettled(page);
+    await expect(view.locator("#mode")).toHaveText("互动课");
+    await view.locator("[data-focus-id=threshold]").tap();
+    await expect(view.locator("#inset-note")).toContainText("读电压高于");
+    await expect(view.locator("#app")).toHaveAttribute("data-step", "2");
+    expect(await page.evaluate(() => document.querySelector("#composer")!.getBoundingClientRect().top)).toBe(236);
+    expect(await view.locator("body").evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.evaluate(() => window.hostTest.requests)).toEqual([]);
+  } finally { await client.close(); }
+});
+
+test("24 different local MCP expansions keep the main drawing and publish only one state per change", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mount(page, html, initial, "yes", undefined, { context: inline });
+    const view = page.frameLocator("#view");
+    await view.locator("#next").tap();
+    await view.locator("button[data-part=sense]").tap();
+    await expect.poll(async () => (await contextOf(page)).cursor.part).toBe("sense");
+    await uiSettled(page);
+    const before = await page.evaluate(() => window.hostTest);
+    const drawing = await view.locator("#diagram > svg").elementHandle();
+    const cursor = before.context!.cursor;
+    const mcp: number[] = [], viewUpdate: number[] = [];
+    const options = ["discharge", "decision", "latch"];
+    for (let i = 0; i < 24; i++) {
+      const origin = (await contextOf(page)).cursor;
+      const topic = options[i % options.length]!;
+      const start = performance.now();
+      const params = await client.callTool({ name: "explain_ssd_part", arguments: { cursor: origin, topic } });
+      mcp.push(performance.now() - start);
+      expect(params.isError).not.toBe(true);
+      // Time delivery to the next context event on a simulated parent. This excludes
+      // model time, display paint, remote latency and Playwright transport.
+      viewUpdate.push(await page.evaluate(({ params, revision }) => new Promise<number>(resolve => {
+        const child = document.querySelector<HTMLIFrameElement>("#view")!.contentWindow!;
+        function listen(event: MessageEvent) {
+          if (event.source !== child || event.data.method !== "ui/update-model-context" ||
+              event.data.params.structuredContent.cursor.revision !== revision) return;
+          window.removeEventListener("message", listen);
+          resolve(performance.now() - start);
+        }
+        window.addEventListener("message", listen);
+        const start = performance.now();
+        child.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params }, "*");
+      }), { params, revision: origin.revision + 1 }));
+      expect((await contextOf(page)).cursor).toMatchObject({
+        step: 2, sample: cursor.sample, part: "sense", frame: cursor.frame, inset: topic, revision: origin.revision + 1,
+      });
+    }
+    await uiSettled(page);
+    expect(await drawing.evaluate(el => el.isConnected)).toBe(true);
+    const after = await page.evaluate(() => window.hostTest);
+    const methods = after.methods.slice(before.methods.length);
+    expect(methods.filter(m => m === "ui/set-view-state")).toHaveLength(24);
+    expect(methods.filter(m => m === "ui/update-model-context")).toHaveLength(24);
+    expect(methods).not.toContain("ui/message");
+    expect(methods).not.toContain("tools/call");
+    expect(after.requests).toEqual([]);
+    const stats = (values: number[]) => {
+      const sorted = values.slice().sort((a,b) => a - b);
+      const percentile = (n: number) => Number(sorted[Math.ceil(sorted.length * n) - 1]!.toFixed(2));
+      return { samples: values.length, p50ms: percentile(.5), p95ms: percentile(.95) };
+    };
+    console.log("Loopback MCP and simulated host", JSON.stringify({ mcp: stats(mcp), viewUpdate: stats(viewUpdate) }));
   } finally { await client.close(); }
 });
