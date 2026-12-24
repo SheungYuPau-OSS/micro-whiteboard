@@ -4,7 +4,8 @@
 
 1. 在第一步点「暂停」，看电路板上流动的亮点停住。
 2. 点「下一步」，再点图中的「存储单元」。试试「打个比方」或「复制追问」。如果复制受限，长按出现的文字。需要重选时点「全选」。
-3. 点「下一步」，在低、高阈值之间切换。到第四步观察位线和结果。点「上一步」可回到原图。
+3. 如果不明白电子如何改变门槛，点「拆开看」，再从「存电荷」切到「试门槛」。点「撤回」回看上一张补图，点「收起」保留原解答。主课始终停在第 2 步。
+4. 点「下一步」，在低、高阈值之间切换。到第四步观察位线和结果。点「上一步」可回到原图。
 
 如果浏览器限制打开文件，可在装有 Node.js 24.19.0 的电脑上进入本目录，执行 `node http.mjs`，再打开 [本机白板](http://127.0.0.1:8787/)。按 Ctrl+C 停止。这个地址只供本机使用。`/mcp` 是同一进程的协议入口。`widget.html` 供 MCP Apps 宿主加载。`server/index.js` 是供已有私有访问控制的 Worker 环境使用的构建物。请勿直接暴露到公网。
 
@@ -14,7 +15,7 @@
 
 ## English
 
-Open `index.html` in a JavaScript-capable browser. All illustrations and interaction are embedded. The Chinese lesson works without a network connection, account, package install or API key. Pause the first step, go to step 2, select 存储单元 (memory cell) and tap 打个比方 (analogy). Check the version in 读图说明. Use 复制追问 to copy a question. If blocked, tap 全选 and long-press the text. Switch between the two samples and inspect the result in step 4.
+Open `index.html` in a JavaScript-capable browser. All illustrations and interaction are embedded. The Chinese lesson works without a network connection, account, package install or API key. Pause the first step, go to step 2, select 存储单元 (memory cell) and tap 打个比方 (analogy). Tap 拆开看 to see the effect of stored charge and 试门槛 to compare the read voltage to the threshold. 撤回 goes back one detail. 收起 closes it. Both preserve step 2. Check the version in 读图说明. Use 复制追问 to copy a question. If blocked, tap 全选 and long-press the text. Switch between the two samples and inspect the result in step 4.
 
 If local files are restricted, run `node http.mjs` with Node.js 24.19.0 and open [the loopback demo](http://127.0.0.1:8787/). Stop it with Ctrl+C. The same process serves `/mcp`. The widget belongs in an MCP Apps host. The Worker requires upstream private access control. This bundle does not install a plugin or send anything to a chat.
 
