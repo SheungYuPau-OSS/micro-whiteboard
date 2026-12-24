@@ -9,6 +9,7 @@ type Settings = {
   legacy?: boolean;
   storage?: { maxBytes: number; readOnly?: boolean };
   delayFirst?: boolean;
+  textOnly?: boolean;
 };
 type FakeHost = {
   capabilities?: { availableDisplayModes: string[] };
@@ -17,6 +18,7 @@ type FakeHost = {
   tornDown?: boolean;
   pending?: number | string;
   methods: string[];
+  contextText?: string;
   context?: ReturnType<typeof modelContext>;
   saved?: Record<string, unknown>;
 };
@@ -43,7 +45,7 @@ async function mount(page: Page, html: string, initial: unknown, mode: "yes" | "
         host.capabilities = params.appCapabilities;
         send({ id, result: {
           protocolVersion: params.protocolVersion, hostInfo: { name: "test-host", version: "1.0.0" },
-          hostCapabilities: { viewState: settings.storage ?? { maxBytes: 8192 }, ...(mode !== "no" ? { updateModelContext: { structuredContent: {} } } : {}) },
+          hostCapabilities: { viewState: settings.storage ?? { maxBytes: 8192 }, ...(mode !== "no" ? { updateModelContext: settings.textOnly ? { text: {} } : { structuredContent: {} } } : {}) },
           hostContext: { theme: "light", platform: "mobile", displayMode: "fullscreen",
             safeAreaInsets: { top: 4, bottom: 18, left: 0, right: 0 }, viewState: saved ?? null, ...settings.context },
         } });
@@ -54,6 +56,11 @@ async function mount(page: Page, html: string, initial: unknown, mode: "yes" | "
         if (settings.displayReply === "reject") send({ id, error: { code: -32601, message: "unavailable" } });
         else if (settings.displayReply !== "silent") send({ id, result: { mode: settings.displayReply ?? "fullscreen" } });
       } else if (method === "ui/update-model-context") {
+        if (settings.textOnly) {
+          host.contextText = params.content[0].text;
+          send({ id, result: {} });
+          return;
+        }
         host.steps.push(params.structuredContent.cursor.step);
         if (settings.delayFirst && host.steps.length === 1) host.pending = id;
         else if (mode === "reject") send({ id, error: { code: -32601, message: "unavailable" } });
@@ -718,5 +725,212 @@ test("24 different local MCP expansions keep the main drawing and publish only o
       return { samples: values.length, p50ms: percentile(.5), p95ms: percentile(.95) };
     };
     console.log("Loopback MCP and simulated host", JSON.stringify({ mcp: stats(mcp), viewUpdate: stats(viewUpdate) }));
+  } finally { await client.close(); }
+});
+
+const explainTool = "explain_ssd_part";
+const replyContext = { ...inline, toolInfo: { tool: { name: explainTool, inputSchema: { type: "object" } } } };
+const inspectDiagram = (page: Page) => page.frameLocator("#view").locator("#inset-chain").evaluate(el => {
+  const rect = el.getBoundingClientRect();
+  return { inFrame: rect.top >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth && rect.left >= 0,
+    overflow: document.documentElement.scrollWidth > innerWidth, signs: el.querySelectorAll("li svg").length };
+});
+
+test("a text-only turn consumes context, then an explicit diagram arrives in this reply without a second tap", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mount(page, html, initial, "yes", undefined, { context: inline });
+    const view = page.frameLocator("#view");
+    await view.locator("#next").tap();
+    await view.locator("button[data-part=sense]").tap();
+    await expect.poll(async () => (await contextOf(page)).cursor.part).toBe("sense");
+    const cursor = (await contextOf(page)).cursor;
+    const existing = await view.locator("#diagram").innerHTML();
+    const before = await page.evaluate(() => window.hostTest);
+    // Synthetic text lives only in the parent. No real user conversation is involved.
+    await page.evaluate(() => {
+      document.querySelector("#composer")!.textContent = "只用原图说，它像什么？";
+      document.querySelector("#composer")!.insertAdjacentText("beforebegin", "第 2 步的读出电路像一把有刻线的尺子。");
+      delete window.hostTest.context;
+    });
+    await hostEvent(page, "ui/notifications/host-context-changed", { "openai/modelContext": null });
+    await uiSettled(page);
+    expect(await contextOf(page)).toBeUndefined();
+    expect(await view.locator("#diagram").innerHTML()).toBe(existing);
+    const after = await page.evaluate(() => window.hostTest);
+    expect(after.steps).toEqual(before.steps);
+    expect(after.saved).toEqual(before.saved);
+
+    // Only the confirmed reference survives the first reply. The harness chooses
+    // the tool, while its validation, MCP result, resource and browser are real.
+    const reference = { step: 2, part: "sense" };
+    const result = await client.callTool({ name: explainTool, arguments: { topic: "discharge", reference } });
+    expect(result.structuredContent).toMatchObject({ action: "illustrate", topic: "discharge", reference });
+    expect(result.structuredContent).not.toHaveProperty("origin");
+    await notify(page, result); // An unanchored response cannot alter an existing card.
+    await uiSettled(page);
+    expect(await view.locator("#diagram").innerHTML()).toBe(existing);
+    await expect(view.locator("#reply")).toBeHidden();
+    expect((await page.evaluate(() => window.hostTest)).saved).toEqual(before.saved);
+    await mount(page, html, result, "yes", undefined, { context: replyContext });
+    await expect(view.locator("#reply-heading")).toHaveText("第 2 步 · 读出电路 · 位线放电");
+    await expect(view.locator("#inset-chain")).toContainText("位线预充沿串放电电压下降");
+    await expect(view.locator("#inset-note")).toContainText("小电容");
+    expect(await inspectDiagram(page)).toEqual({ inFrame: true, overflow: false, signs: 3 });
+    await expect(view.locator("#app")).not.toHaveAttribute("data-step", /.+/);
+    await expect(view.locator("#answer")).toBeHidden();
+    await expect(view.locator("#next")).toBeHidden();
+    await expect(view.locator("input,textarea,[contenteditable]")).toHaveCount(0);
+    await view.locator("#example-high").tap();
+    await expect(view.locator("#inset-chain")).toContainText("仍然较高");
+    await notify(page, result);
+    await notify(page, initial);
+    await notify(page, await client.callTool({ name: "control_ssd_board", arguments: { cursor, action: "next" } }));
+    await uiSettled(page);
+    await expect(view.locator("#inset-chain")).toContainText("仍然较高");
+    await expect(view.locator("#start-here")).toBeHidden();
+    const host = await page.evaluate(() => window.hostTest);
+    expect(host.methods.filter(m => /set-view-state|update-model-context|ui\/message|tools\/call/.test(m))).toEqual([]);
+    expect(host.requests).toEqual([]);
+  } finally { await client.close(); }
+});
+
+test("a fresh fully anchored reply puts the diagram first and carries the paused board below it", async ({ page, baseURL }) => {
+  const { client, html } = await prepare(baseURL!);
+  try {
+    const cursor = { step: 2, part: "sense", sample: "low", frame: 943, revision: 8, topic: "analogy",
+      history: [{ step: 1, part: "chip", sample: "low", frame: 105, revision: 4 }] };
+    const packet = await client.callTool({ name: explainTool, arguments: { cursor, topic: "discharge" } });
+    await mount(page, html, packet, "yes", undefined, { context: replyContext });
+    const view = page.frameLocator("#view");
+    const ctx = await contextOf(page);
+    expect(ctx.cursor).toEqual({ ...cursor, revision: 9, inset: "discharge" });
+    await expect(view.locator("#reply #inset-note")).toContainText("电压下降");
+    await expect(view.locator("#answer")).toContainText("尺子");
+    await expect(view.locator("#app")).toHaveAttribute("data-selected", "sense");
+    expect(await inspectDiagram(page)).toEqual({ inFrame: true, overflow: false, signs: 3 });
+    expect(await view.locator("#app").evaluate(el => el.querySelector("#reply")!.getBoundingClientRect().bottom <=
+      el.querySelector("#diagram")!.getBoundingClientRect().top)).toBe(true);
+    await notify(page, packet);
+    await view.locator("[data-focus-id=decision]").tap();
+    await view.locator("#inset-undo").tap();
+    await expect(view.locator("#reply-heading")).toContainText("位线放电");
+    await view.locator("#reply-close").tap();
+    await expect(view.locator("#reply")).toBeHidden();
+    await expect(view.locator("#inset-toggle")).toBeFocused();
+    await view.locator("#inset-toggle").tap();
+    await expect(view.locator(".ask #inset-panel")).toBeVisible();
+    await view.locator("#previous").tap();
+    await expect(view.locator("#app")).toHaveAttribute("data-step", "1");
+    await notify(page, packet);
+    await uiSettled(page);
+    await expect(view.locator("#reply")).toBeHidden();
+    await expect(view.locator("#app")).toHaveAttribute("data-step", "1");
+    expect((await contextOf(page)).cursor.frame).toBe(105);
+  } finally { await client.close(); }
+});
+
+test("no cursor or reference: delayed diagram has no false reset, guessed step or unsolicited context", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    await page.setViewportSize({ width: 280, height: 480 });
+    await mount(page, html, initial, "no", undefined, { context: replyContext, defer: true });
+    const view = page.frameLocator("#view");
+    const packet = await client.callTool({ name: explainTool, arguments: { topic: "discharge" } });
+    await notify(page, { structuredContent: { ...packet.structuredContent as Record<string, unknown>, version: "wrong" } });
+    await notify(page, { structuredContent: { ...packet.structuredContent as Record<string, unknown>, reference: { part: "chip" } } });
+    await expect(view.locator("#loading")).toBeVisible();
+    const t0 = Date.now();
+    await expect.poll(() => Date.now() - t0).toBeGreaterThan(1050);
+    await expect(view.locator("#start-here")).toBeHidden();
+    await notify(page, packet);
+    await expect(view.locator("#reply-heading")).toHaveText("位线放电");
+    await expect(view.locator("#reply-note")).toContainText("示例");
+    await expect(view.locator("#inset-note")).toContainText("整串导通");
+    await expect(view.locator("#example-low")).toHaveAttribute("aria-pressed", "true");
+    await expect(view.locator("#start-here")).toBeHidden();
+    await expect(view.locator(".steps")).toBeHidden();
+    await expect(view.locator("#diagram")).toBeHidden();
+    expect(await inspectDiagram(page)).toEqual({ inFrame: true, overflow: false, signs: 3 });
+    await view.locator("#example-high").focus();
+    await page.keyboard.press("Enter");
+    await expect(view.locator("#example-high")).toHaveAttribute("aria-pressed", "true");
+    await expect(view.locator("#inset-note")).toContainText("保持较高");
+    expect((await page.evaluate(() => window.hostTest)).steps).toEqual([]);
+  } finally { await client.close(); }
+});
+
+test("a text-capable host receives one bounded assistant context per changed selection", async ({ page, baseURL }) => {
+  const { client, html, initial } = await prepare(baseURL!);
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mount(page, html, initial, "yes", undefined, { context: inline, textOnly: true });
+    const view = page.frameLocator("#view");
+    await view.locator("#next").tap();
+    await view.locator("button[data-part=sense]").tap();
+    const text = await page.evaluate(() => window.hostTest.contextText);
+    expect(JSON.parse(text!).cursor).toMatchObject({ step: 2, part: "sense" });
+    expect(Buffer.byteLength(text!)).toBeLessThan(2048);
+    const host = await page.evaluate(() => window.hostTest);
+    expect(host.methods.filter(m => m === "ui/update-model-context")).toHaveLength(3);
+    expect(host.methods).not.toContain("ui/message");
+    await expect(view.locator("#mode")).toHaveText("互动课");
+  } finally { await client.close(); }
+});
+
+test("a restored illustration reply leads with the latest chosen detail, never its stale opening result", async ({ page, baseURL }) => {
+  const { client, html } = await prepare(baseURL!);
+  try {
+    const cursor: Cursor = { step: 2, part: "sense", sample: "low", frame: 901, revision: 6, topic: "analogy" };
+    const reply = await client.callTool({ name: explainTool, arguments: { cursor, topic: "discharge" } });
+    await mount(page, html, reply, "yes", undefined, { context: replyContext });
+    const view = page.frameLocator("#view");
+    await view.locator("[data-focus-id=decision]").tap();
+    await expect.poll(async () => (await contextOf(page)).cursor.inset).toBe("decision");
+    const saved = await page.evaluate(() => window.hostTest.saved);
+    const active = (await contextOf(page)).cursor;
+    await mount(page, html, reply, "yes", saved, { context: replyContext });
+    await uiSettled(page);
+    expect((await contextOf(page)).cursor).toEqual(active);
+    await expect(view.getByRole("heading", { name: "第 2 步 · 读出电路 · 判高低" })).toBeVisible();
+    expect((await inspectDiagram(page)).inFrame).toBe(true);
+    await view.locator("#reply-close").focus();
+    await page.keyboard.press("Enter");
+    await expect(view.locator("#inset-toggle")).toBeFocused();
+    await expect(view.locator("#inset-toggle")).toBeInViewport();
+    await expect.poll(async () => (await contextOf(page)).cursor.inset).toBeUndefined();
+    const closed = await page.evaluate(() => window.hostTest.saved);
+    await mount(page, html, reply, "yes", closed, { context: replyContext });
+    await uiSettled(page);
+    await expect(view.locator("#reply")).toBeHidden();
+    await expect(view.locator("#inset-panel")).toBeHidden();
+    expect((await contextOf(page)).cursor.frame).toBe(901);
+  } finally { await client.close(); }
+});
+
+test("teardown and cancellation stop an independent example from changing or starting a course", async ({ page, baseURL }) => {
+  const { client, html } = await prepare(baseURL!);
+  try {
+    const example = await client.callTool({ name: explainTool, arguments: { topic: "discharge", reference: { sample: "high" } } });
+    const view = page.frameLocator("#view");
+    await mount(page, html, example, "yes", undefined, { context: replyContext, defer: true });
+    await notify(page, { isError: true, content: [{ type: "text", text: "untrusted payload" }] });
+    await expect(view.locator("#loading")).toContainText("这次补图未完成");
+    await expect(view.locator("#loading")).not.toContainText("untrusted");
+    await hostEvent(page, "ui/notifications/tool-cancelled", { reason: "user" });
+    await notify(page, example);
+    await uiSettled(page);
+    await expect(view.locator("#reply")).toBeHidden();
+    await expect(view.locator("#loading")).toContainText("已取消");
+    await expect(view.locator("#start-here")).toBeHidden();
+    await mount(page, html, example, "yes", undefined, { context: replyContext });
+    await expect(view.locator("#example-high")).toHaveAttribute("aria-pressed", "true");
+    await hostEvent(page, "ui/resource-teardown", {});
+    await expect.poll(() => page.evaluate(() => window.hostTest.tornDown)).toBe(true);
+    await view.locator("#example-low").tap();
+    await expect(view.locator("#example-high")).toHaveAttribute("aria-pressed", "true");
+    await expect(view.locator("#inset-note")).toContainText("保持较高");
+    expect((await page.evaluate(() => window.hostTest)).steps).toEqual([]);
   } finally { await client.close(); }
 });

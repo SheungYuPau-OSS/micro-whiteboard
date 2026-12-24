@@ -8,6 +8,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import worker from "../dist/server/index.js";
 import { parsePacket, receive } from "../src/shared/board.ts";
+import { parseSupplement } from "../src/shared/supplement.ts";
 
 const pkg = JSON.parse(await readFile("package.json", "utf8"));
 const widget = await readFile("dist/widget.html", "utf8");
@@ -49,6 +50,20 @@ async function verify(transport, modern) {
     const open = await call("show_ssd_board", {});
     assert.equal(open.structuredContent.version, pkg.version);
     assert.match(tools[1].description, /直接回答，不调用工具/);
+    const explain = tools[1];
+    assert.match(explain.description, /本轮.*缺少 cursor 也能画/);
+    assert.deepEqual(explain.inputSchema.required, ["topic"]);
+    assert.ok(explain.inputSchema.properties.topic.enum.includes("discharge"));
+    assert.ok(tools[2].inputSchema.required.includes("cursor"));
+    for (const args of [{ topic: "discharge" }, { topic: "discharge", reference: { step: 2, part: "sense" } }]) {
+      const result = await call("explain_ssd_part", args);
+      assert.equal(result.isError, undefined);
+      const packet = parseSupplement(result.structuredContent, pkg.version);
+      assert.deepEqual(packet, { ...args, action: "illustrate", lesson: "ssd-read-v1", version: pkg.version });
+      assert.equal(parsePacket(packet), null);
+      assert.equal("origin" in packet, false);
+      assert.match(result.content[0].text, /独立补图.*小电容.*电压下降/);
+    }
     const guided = { ...cursor, topic: "analogy", inset: "charge", history: [
       { step: 2, part: "sense", sample: "low", frame: 510, revision: 6, inset: "decision", topic: "why" },
     ] };
@@ -80,6 +95,15 @@ async function verify(transport, modern) {
       ["explain_ssd_part", { cursor: { ...cursor, sample: "<invalid>" }, topic: "why" }],
       ["explain_ssd_part", { cursor, topic: "why", text: "unexpected" }],
       ["explain_ssd_part", { topic: "why" }],
+      ["explain_ssd_part", { topic: "undo" }],
+      ["explain_ssd_part", { topic: "close", reference: { step: 2 } }],
+      ["explain_ssd_part", { topic: "charge", cursor, reference: { part: "cell" } }],
+      ["explain_ssd_part", { topic: "charge", cursor: { step: 2, part: "cell" } }],
+      ["explain_ssd_part", { topic: "discharge", reference: { step: 2, part: "bitline" } }],
+      ["explain_ssd_part", { topic: "discharge", reference: { step: 1 } }],
+      ["explain_ssd_part", { topic: "discharge", reference: { part: "cell" } }],
+      ["explain_ssd_part", { topic: "discharge", reference: { part: "sense", text: "not accepted" } }],
+      ["control_ssd_board", { action: "next" }],
       ["explain_ssd_part", { cursor, topic: "decision" }],
       ["explain_ssd_part", { cursor, topic: "undo" }],
       ["explain_ssd_part", { cursor, topic: "<svg>" }],
