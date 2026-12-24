@@ -1,14 +1,14 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ssd-whiteboard",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "中文 SSD 互动课。桌面本地工具需要 Node.js 和 MCP Apps 宿主。",
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "微观白板",
         "shortDescription": "点开 SSD，看懂一个比特怎样读出",
-        "longDescription": "通过四步原创示意图，探索 NAND 芯片、存储单元与读出电路。支持按部件追问、按需拆解中间过程、暂停、返回和高低阈值样本比较。",
+        "longDescription": "通过四步原创示意图，探索 NAND 芯片、存储单元与读出电路。支持按部件追问、当轮补图、暂停、返回和高低阈值样本比较。缺少最新画面时可独立演示指定机制。",
         "capabilities": ["Interactive"],
         "defaultPrompt": "请打开「SSD 怎样读出一个比特」白板，讲一步就停，等我说继续。"
       }
