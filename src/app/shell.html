@@ -34,6 +34,18 @@
     <p role="status">正在接收课程画面…</p>
     <button id="start-here" type="button" hidden>从第 1 步开始</button>
   </div>
+  <section id="reply" aria-labelledby="reply-heading" hidden>
+    <div class="reply-line">
+      <h2 id="reply-heading"></h2>
+      <button type="button" id="reply-close" class="quiet" hidden>收起补图</button>
+    </div>
+    <div id="reply-slot"></div>
+    <div id="examples" role="group" aria-label="比较两种示例，不切换主课" hidden>
+      <button type="button" id="example-low">低阈值示例</button>
+      <button type="button" id="example-high">高阈值示例</button>
+    </div>
+    <p id="reply-note" class="hint" hidden>本轮独立示例，不改变原白板的选择或进度。</p>
+  </section>
   <div class="layout">
     <div class="visual">
       <figure aria-label="可以点选的部件示意图">
@@ -105,6 +117,7 @@
 </main>
 <dialog aria-labelledby="guide-title" id="guide-panel">
   <h2 id="guide-title">读图说明 <small id="version"></small></h2>
+  <p id="example-guide" hidden>这张补图只解释眼前的一环。可比较图中提供的示例。原白板保留之前的画面和进度，这里没有重新开始主课。</p>
   <p>点图里的部件或名称会暂停演示。点「上一步」回看，点「下一步」才往前走。重播只演示当前一步。</p>
   <p>卡在哪一环？点「拆开看」选一个中间过程。点「撤回」回看刚才的补图，点「收起」回到原讲解。补图不翻主课。</p>
   <p id="model"></p>

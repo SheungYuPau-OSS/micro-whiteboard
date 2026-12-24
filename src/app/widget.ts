@@ -1,5 +1,7 @@
 import { App, PostMessageTransport, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import { BoardView } from "./view.ts";
+import { leadWithDiagram, showExample, stopReply, syncReply } from "./reply.ts";
+import { isInset, parseSupplement, type Supplement } from "../shared/supplement.ts";
 import { modelContext, parsePacket, snapshot, type Board, type Packet } from "../shared/board.ts";
 
 type Bridge = {
@@ -26,7 +28,8 @@ let updateNumber = 0;
 let displayRequest = 0;
 let mode: McpUiHostContext["displayMode"];
 let modes: McpUiHostContext["availableDisplayModes"];
-let early: Packet | null = null;
+let early: Packet | Supplement | null = null;
+let standalone = false;
 let cancelled = false;
 const page = new BoardView(publish);
 page.setConnection("waiting");
@@ -34,7 +37,7 @@ loading.hidden = false;
 // A missing or delayed result isn't an instruction to replace the previous cursor.
 let fallback: number | undefined;
 startHere.onclick = () => {
-  if (closed || page.state) return;
+  if (closed || page.state || standalone) return;
   cancelled = true; // A belated result must not override a deliberate fresh start.
   page.start();
 };
@@ -108,7 +111,7 @@ function syncLegacy(event: Event) {
   if (actual === "fullscreen" || actual === "inline") mode = actual;
   updateMode();
   const globals = (event as CustomEvent<{ globals?: Bridge }>).detail?.globals;
-  if (!page.state || globals?.toolOutput) page.accept(window.openai?.toolOutput);
+  if (!page.state || globals?.toolOutput) accept(window.openai?.toolOutput);
 }
 
 function saveLegacy(board: Board) {
@@ -133,21 +136,47 @@ async function saveState(board: Board, id: number, timeout = 2000) {
 }
 
 function publish(board: Board) {
+  syncReply(board.scene);
   window.clearTimeout(fallback);
   loading.hidden = true;
   if (closed || !initialized) return;
   const id = ++updateNumber;
   const caps = ready ? app.getHostCapabilities() : undefined;
   void saveState(board, id);
-  if (!caps?.updateModelContext?.structuredContent) {
+  const formats = caps?.updateModelContext;
+  if (!formats?.structuredContent && !formats?.text) {
     page.setConnection("manual");
     return;
   }
-  // Explicit user action is required to send anything in the native composer.
-  // No ui/message call, no clipboard read, no microphone, no implicit follow-up.
-  void app.updateModelContext({ structuredContent: modelContext(board) }, { timeout: 2200 })
+  // Only publish on meaningful changes. Context may be consumed or removed by
+  // the host. Never reattach it on a timer or send a message on the user's behalf.
+  const info = modelContext(board);
+  const data = formats.structuredContent ? { structuredContent: info } : {
+    content: [{ type: "text" as const, text: JSON.stringify(info),
+      annotations: { audience: ["assistant" as const] } }],
+  };
+  void app.updateModelContext(data, { timeout: 2200 })
     .then(() => { if (!closed && id === updateNumber) page.setConnection("context"); })
     .catch(() => { if (!closed && id === updateNumber) page.setConnection("manual"); });
+}
+
+function accept(input: unknown) {
+  if (closed || cancelled || standalone) return;
+  const example = parseSupplement(input, __VERSION__);
+  if (example) {
+    if (page.state) return; // No cursor to validate against a live or restored board.
+    window.clearTimeout(fallback);
+    loading.hidden = true;
+    standalone = true;
+    showExample(example);
+    return;
+  }
+  const packet = parsePacket(input);
+  if (!packet) return;
+  const fresh = page.state === null;
+  page.accept(packet);
+  const scene = page.state?.scene;
+  if (fresh && scene?.inset && packet.action === "explain" && isInset(packet.topic)) leadWithDiagram(scene);
 }
 
 app.addEventListener("toolinput", () => { cancelled = false; });
@@ -155,16 +184,22 @@ app.addEventListener("toolcancelled", () => {
   if (closed) return;
   cancelled = true;
   early = null;
-  if (!page.state) {
+  if (!page.state && !standalone) {
     loading.querySelector("p")!.textContent = "本次调用已取消。可回到原白板继续。";
-    startHere.hidden = false;
+    startHere.hidden = app.getHostContext()?.toolInfo?.tool.name === "explain_ssd_part";
   }
 });
 app.ontoolresult = result => {
-  if (closed || cancelled || result.isError) return;
-  const packet = parsePacket(result.structuredContent);
+  if (closed || cancelled) return;
+  if (result.isError) {
+    if (!page.state && !standalone && app.getHostContext()?.toolInfo?.tool.name === "explain_ssd_part") {
+      loading.querySelector("p")!.textContent = "这次补图未完成，原白板进度不变。可在聊天里说明要画的过程。";
+    }
+    return;
+  }
+  const packet = parseSupplement(result.structuredContent, __VERSION__) ?? parsePacket(result.structuredContent);
   if (!packet) return;
-  if (initialized) page.accept(packet);
+  if (initialized) accept(packet);
   else if (!early || packet.action !== "open") early = packet;
 };
 app.onhostcontextchanged = style;
@@ -174,6 +209,7 @@ app.onteardown = async () => {
   endRequest();
   window.removeEventListener("openai:set_globals", syncLegacy);
   const playing = page.state?.playing;
+  stopReply();
   page.stop();
   // A last bounded save if the host closes a moving view without pagehide.
   if (playing && page.state) await saveState(page.state, ++updateNumber, 500);
@@ -193,14 +229,21 @@ async function start() {
   // Restore before replay and send just the final, validated scene to the host.
   page.restoreSaved(context?.viewState);
   page.restoreSaved(window.openai?.widgetState?.privateContent);
+  // Restored view state belongs to this call. Respect any later local choice
+  // (including closing the diagram) before a replay of the original result.
+  if (context?.toolInfo?.tool.name === "explain_ssd_part" && page.state?.scene.inset) {
+    leadWithDiagram(page.state.scene);
+  }
   if (!cancelled) {
-    page.accept(early ?? window.openai?.toolOutput);
-    if (window.parent === window || context?.toolInfo?.tool.name === "show_ssd_board") page.start();
+    accept(early ?? window.openai?.toolOutput);
+    if (!standalone && (window.parent === window || context?.toolInfo?.tool.name === "show_ssd_board")) page.start();
   }
   early = null;
   initialized = true;
   if (!ready) window.addEventListener("openai:set_globals", syncLegacy);
   if (page.state) publish(page.state);
-  else fallback = window.setTimeout(() => { if (!closed && !page.state) startHere.hidden = false; }, ready ? 900 : 0);
+  else if (!standalone && context?.toolInfo?.tool.name !== "explain_ssd_part") {
+    fallback = window.setTimeout(() => { if (!closed && !page.state && !standalone) startHere.hidden = false; }, ready ? 900 : 0);
+  }
 }
 void start();

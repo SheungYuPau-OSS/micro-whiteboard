@@ -1,5 +1,6 @@
 import { choices, insetFor, labels, type Inset, type Sign } from "../content/insets.ts";
 import type { Scene } from "../shared/board.ts";
+import type { Sample } from "../content/lesson.ts";
 
 // Only built-in course illustrations enter SVG. No host or model strings.
 function glyph(sign: Sign, low: boolean) {
@@ -109,14 +110,18 @@ export class InsetView {
     this.jump.querySelectorAll("button").forEach(el => el.setAttribute("aria-pressed", String(el.dataset.focusId === inset)));
     this.undo.hidden = !prior;
     if (prior) this.undo.setAttribute("aria-label", "撤回到「" + labels[prior] + "」");
-    const card = insetFor(inset, sample);
-    get("inset-title").textContent = card.title;
-    get("inset-chain").replaceChildren(...card.nodes.map(([sign, label]) => {
-      const li = document.createElement("li");
-      li.innerHTML = `<svg viewBox="0 0 60 40" aria-hidden="true" fill="none" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">${glyph(sign, sample === "low")}</svg>`;
-      li.append(label);
-      return li;
-    }));
-    get("inset-note").textContent = card.note;
+    drawInset(inset, sample);
   }
+}
+
+export function drawInset(inset: Inset, sample: Sample) {
+  const card = insetFor(inset, sample);
+  get("inset-title").textContent = card.title;
+  get("inset-chain").replaceChildren(...card.nodes.map(([sign, label]) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<svg viewBox="0 0 60 40" aria-hidden="true" fill="none" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">${glyph(sign, sample === "low")}</svg>`;
+    li.append(label);
+    return li;
+  }));
+  get("inset-note").textContent = card.note;
 }
