@@ -2,7 +2,7 @@
 
 Micro Whiteboard is a Chinese-language teaching tool that lets you explore technical questions one diagram at a time. Its first lesson, “How does an SSD read one bit?”, follows a signal from a NAND package to the sensing circuit in four original diagrams.
 
-**[Download the v0.2.0 prerelease HTML](https://github.com/SheungYuPau/micro-whiteboard/releases/download/v0.2.0/ssd-whiteboard-0.2.0.html) and open it in a browser.** The lesson works offline without an account or API key. If you have the source, [build the page locally](#build-and-run) first. Each animation stops after one step. Tap a labeled component to pause and read an explanation.
+**[Download the v0.2.1 prerelease HTML](https://github.com/SheungYuPau/micro-whiteboard/releases/download/v0.2.1/ssd-whiteboard-0.2.1.html) and open it in a browser.** The lesson works offline without an account or API key. If you have the source, [build the page locally](#build-and-run) first. Each animation stops after one step. Tap a labeled component to pause and read an explanation.
 
 This project was started and is maintained by @SheungYuPau. Suggestions and pull requests are welcome. The maintainer decides which changes to merge.
 
@@ -34,13 +34,15 @@ Open [the local lesson](http://127.0.0.1:8787/). Stop with Ctrl+C. A POSIX shell
 
 ## Optional follow-up questions
 
-**v0.2.0 is a prerelease.** In a new conversation, select the plugin and ask ChatGPT to open the lesson. Check the version under **读图说明**. The board prefers inline display. If a fullscreen panel still appears, tap **请求内嵌** when available. The host may keep the panel open. Short landscape panels put the diagram beside the lesson notes.
+**v0.2.1 is a prerelease.** In a new conversation, select the plugin and ask ChatGPT to open the lesson. Check the version under **读图说明**. The board prefers inline display. If a fullscreen panel still appears, tap **请求内嵌** when available. The host may keep the panel open. Short landscape panels put the diagram beside the lesson notes.
 
-**Start with the diagram you have.** On step 2, select the sense circuit and ask “只用原图说说它像什么。” (Use the existing picture and give me an analogy.) The intended response stays in chat. If the link between conduction and a voltage drop is unclear, ask “导通怎么反而让位线电压降低？请补画这一段。” A supporting host can add the missing discharge sequence. Ask for a text-only clarification to keep it still. Say “继续” only when ready to advance. Going back restores the selection and detail when history is available.
+**Try two consecutive questions.** On step 2, tap 读出电路 (sense circuit). Ask “只用原图说，它像什么？” (Explain by analogy using only the original picture.) Leave the board untouched. Now ask “导通为什么反而让位线电压降低？请补画这一段。” (Why does conduction lower the bitline voltage? Draw that part.) Look for an actual diagram in the new reply along with the explanation. With a current cursor, the new card puts the detail first and keeps the paused board below. Say “继续” to advance only when ready.
+
+**If the host drops the cursor**, the same tool can still render a self-contained example. Confirmed step and part information can label the illustration. Compare the two threshold examples without changing the original board. Example cards cannot control the lesson or reconstruct missing progress. If you see one, advance on the original board.
 
 The host model decides whether the current question needs one of nine authored visual explanations across eight components. It can ask for clarification or answer in prose. There is no learner score or fixed question count. Choose details directly when offline. A host may create a new card for a tool call. The lesson cannot edit the transcript.
 
-**Device evidence.** An Android user confirmed direct in-thread display on v0.1.3. The v0.2.0 build still needs physical checks for that behavior, full reply visibility, selection, typed follow-ups, dictation and the model’s choice of visual aids. ChatGPT controls the composer and the conversation. A mobile browser is an alternative. Check the selection after switching clients. [Acceptance and feedback](docs/INTEGRATION.md)
+**Device evidence.** On Android, v0.2.0 appeared in the conversation and the first text-only follow-up identified the selected circuit correctly. A subsequent drawing request produced only a text flowchart. v0.2.1 adds a diagram path for that case. The host model’s tool selection, placement in the current reply, full text retention, dictation and the web clients still need a device check. A text flowchart, a request to reselect or opening the diagram manually does not count as an automatic pass. [Acceptance and feedback](docs/INTEGRATION.md)
 
 A compatible local MCP Apps client can connect to `http://127.0.0.1:8787/mcp`. ChatGPT needs a separately configured, authorized plugin on a supported surface. This repository does not supply a shared production endpoint or plugin account. Mobile availability varies. [Integration and test checklist](docs/INTEGRATION.md)
 
@@ -63,8 +65,8 @@ Linux system libraries may require elevated permissions. With an existing browse
 | Concern | Files |
 | --- | --- |
 | Lesson | `src/content/lesson.ts` defines reviewed explanations and parts. `src/content/insets.ts` maps parts to causal details. Keep [sources](docs/SOURCES.md) current. |
-| Visuals | `src/app/illustration.ts` draws the main SVG. `src/app/inset.ts` draws details from a finite set of symbols. `view.ts`, `board.css` and `shell.html` handle layouts, keyboard and taps. Offline and embedded adapters share one view. |
-| State and tools | `src/shared/board.ts` handles snapshots, navigation and stale replies. `src/mcp/` implements read-only tools and resources over HTTP, Worker and local stdio. |
+| Visuals | `src/app/illustration.ts` draws the main SVG. `src/app/inset.ts` draws details from a finite set of symbols. `reply.ts` presents the requested figure in a new tool response. `view.ts`, `board.css` and `shell.html` handle layouts, keyboard and taps. Offline and embedded adapters share one view. |
+| State and tools | `src/shared/board.ts` handles snapshots, navigation and stale replies. `supplement.ts` validates partial references for isolated examples. `src/mcp/` implements read-only tools and resources over HTTP, Worker and local stdio. |
 | Configuration | `plugin/` contains manifests. `.nvmrc`, `package*.json`, `tsconfig.json` and `scripts/` define the build. |
 | Regression and docs | `tests/`, `playwright.config.ts` and `.github/workflows/ci.yml` cover checks. Both READMEs, `docs/` and [the changelog](CHANGELOG.md) describe operation and limitations. |
 

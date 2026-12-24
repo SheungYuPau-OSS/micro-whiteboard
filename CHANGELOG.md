@@ -1,5 +1,13 @@
 # 变更记录 · Changelog
 
+## 0.2.1 · 2026-12-24 · 预发行
+
+- 修复连续追问时补图必须传完整画面状态的限制。明确要图时，原工具支持只传主题，或带已确认的步骤、部件和样本。
+- 新白板卡片先显示请求的因果图，再显示原图。独立示例可对照两种样本，不伪造进度、不改旧卡。主课控制仍需完整状态。
+- 加入文字上下文兼容、状态消费、连续回复、旧结果重放、窄屏和无效参数测试。保留三个工具、内嵌首选、MIT 和原依赖。宿主自动调用及新版本 Android 体验待验证。
+
+A drawing request can now return an inline example after a text-only turn consumed the selection context. New full-state replies lead with the diagram. Independent examples cannot move the lesson. Native placement and model routing remain subject to host testing.
+
 ## 0.2.0 · 2026-12-24 · 预发行
 
 - 默认沿用现有画面在聊天中解释。遇到具体卡点，能在八个部件间选用九种静态补图。支持直接选中某一环、撤回一次、收起和离线点选。
