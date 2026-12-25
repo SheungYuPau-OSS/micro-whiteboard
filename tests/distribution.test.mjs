@@ -4,10 +4,10 @@ import { createHash } from "node:crypto";
 import { issues } from "../scripts/privacy.mjs";
 import assert from "node:assert/strict";
 
-test("first-party MIT notice travels with the standalone files and stays separate from upstream terms", async () => {
+test("first-party MITNC-1.0 plus R1 notice travels with the standalone files and stays separate from upstream terms", async () => {
   const license = await readFile("LICENSE", "utf8");
   assert.equal(createHash("sha256").update(license).digest("hex"),
-    "87fc0a8a283370d0bc43e98d3d1ba3c326ab5f68d8e0dd4c6bd8327b00996112");
+    "d68d09b581d9126119825b3e2ceb0a966f8fa750ebae19799b20b282ca9ea570");
   for (const name of ["index.html", "widget.html", "http.mjs", "server/index.js", "ssd-whiteboard/server.cjs"]) {
     const output = await readFile("dist/" + name, "utf8");
     assert.ok(output.includes("Original code, lesson text and diagrams only.\n" + license), name);

@@ -65,4 +65,12 @@ Linux system libraries may require elevated permissions. With an existing browse
 
 The offline app makes no network requests, captures no audio and never reads the clipboard. It saves only anonymous lesson progress in tab-scoped session storage where available, falling back to memory. The embedded version can send structured lesson state to a supporting host. Only bounded, validated tool inputs affect the view. The application stores no conversation and has no analytics service. The host handles sign-in, dictation, chat and infrastructure logs separately.
 
-The original code, lesson text and diagrams in this version are available under the [MIT License](LICENSE). Keep the copyright and permission notice when redistributing them. [Third-party dependencies and references](docs/SOURCES.md) retain their own terms. The npm `private: true` flag prevents accidental package publication. [Build and rollback](docs/RELEASE.md)
+[Third-party dependencies and references](docs/SOURCES.md) retain their own terms. The npm `private: true` flag prevents accidental package publication. [Build and rollback](docs/RELEASE.md)
+
+## License and permitted use
+
+[MITNC-1.0 (No Claude) with project rider R1](LICENSE) · [Use restrictions](docs/AI-USE-NOTICE.md) · [Machine-readable notice](docs/ai-usage.json)
+
+Only authorized original material is covered. This source-available license permits commercial use subject to its terms and does not meet the OSI Open Source Definition. No Anthropic or Claude reading, training, retrieval, inference, generation or display is authorized, even for personal use or via another model. Keep the complete LICENSE, restrictions and applicable third-party notices with copies and redistributions. Earlier grants and third-party terms remain unchanged.
+
+Published artifacts and recorded digests belong to their original tags. Verify new builds separately and keep earlier releases intact.

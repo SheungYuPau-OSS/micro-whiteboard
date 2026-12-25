@@ -13,9 +13,11 @@ export function checkLicenses() {
   const pkg = JSON.parse(read("package.json"));
   const lock = JSON.parse(read("package-lock.json")).packages;
   assert.equal(lock[""].license, pkg.license);
-  assert.equal(pkg.license, "MIT");
+  assert.equal(pkg.license, "SEE LICENSE IN LICENSE");
   const original = read("LICENSE");
-  assert.ok(original.startsWith("MIT License\n\nCopyright (c) 2026 SheungYuPau\n"));
+  assert.ok(original.startsWith("MITNC-1.0 (No Claude) + SheungYuPau rider R1\nSPDX-License-Identifier: LicenseRef-SheungYuPau-MITNC-1.0-R1\n"));
+  assert.ok(original.includes("\nCopyright (c) 2026 SheungYuPau\n"));
+  assert.ok(original.includes(read("docs/ai-usage.json")), "Missing machine-readable notice");
   for (const file of ["index.html", "widget.html", "http.mjs", "server/index.js", "ssd-whiteboard/server.cjs"]) {
     assert.ok(read("dist/" + file).includes(original), "Missing original license in " + file);
   }

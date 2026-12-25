@@ -4,7 +4,7 @@
   "private": true,
   "description": "中文互动白板 · SSD 怎样读出一个比特",
   "type": "module",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": "24.19.0",
     "npm": "11.9.0"

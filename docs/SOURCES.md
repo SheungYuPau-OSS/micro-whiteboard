@@ -41,7 +41,7 @@
 - 运行包与桌面 ZIP 都含 `THIRD_PARTY_NOTICES.txt`。构建后也可查看 `dist/ssd-whiteboard/THIRD_PARTY_NOTICES.txt`。Worker 和 HTTP 文件附有声明，嵌入页用不可见的 `template#notices` 附带页面依赖的声明。单独交付这些文件时也要保留声明。
 - 直接使用的开发工具有 TypeScript 7.1.2 和 Playwright Test 1.66.1（Apache-2.0）、esbuild 0.28.2 和 Node 类型定义 24.19.5（MIT）、axe-core 的 Playwright 适配器 4.14.1（MPL-2.0）。编译器、测试工具、操作系统字体和浏览器不随成品分发。
 - `package-lock.json` 固定依赖的来源、版本与完整性摘要。CI 使用 [actions/checkout](https://github.com/actions/checkout/commit/3d3c42e5aac5ba805825da76410c181273ba90b1) 和 [actions/setup-node](https://github.com/actions/setup-node/commit/949feb2413d6458794dcd2491c4babbbce0c15c1) 的指定提交，不将 Actions 打包进应用。
-- 本版原创代码、课文和图示采用 [MIT 许可证](../LICENSE)。该授权不涵盖依赖和外部资料。单文件 HTML 内嵌原作声明，运行包与桌面 ZIP 分别附带 LICENSE。打包或更新依赖时请重新核对实际分发物和上游许可。
+- 受许可的原创代码、课文和图示采用 [MITNC-1.0 及项目附加条款 R1](../LICENSE)，详见[使用权限](AI-USE-NOTICE.md)。该授权不涵盖依赖和外部资料。单文件 HTML 内嵌原作声明，运行包与桌面 ZIP 分别附带 LICENSE。打包或更新依赖时请重新核对实际分发物和上游许可。
 
 ### 依赖核查口径
 

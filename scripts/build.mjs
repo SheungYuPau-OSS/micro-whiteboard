@@ -8,7 +8,7 @@ const sha = (data, encoding = "hex") => createHash("sha256").update(data).digest
 const manifest = JSON.parse(await read("package.json"));
 const version = manifest.version;
 const license = await read("LICENSE");
-assert.equal(manifest.license, "MIT");
+assert.equal(manifest.license, "SEE LICENSE IN LICENSE");
 assert.ok(!license.includes("--") && !license.includes("*/"), "License must be safe inside comments");
 const firstParty = "Micro Whiteboard · Original code, lesson text and diagrams only.\n" + license;
 const plugin = JSON.parse(await read("plugin/plugin.json"));

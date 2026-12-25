@@ -10,7 +10,7 @@
 
 白板不会录音、代发消息或调用模型。若要自由追问，请将提示粘贴到 ChatGPT 原输入框再发送。原生白板的自动上下文依赖已安装的插件及宿主支持。
 
-本版的原创代码、课文和图示采用 MIT 许可证。请保留随附的 LICENSE 与 THIRD_PARTY_NOTICES.txt。
+受许可的原创内容采用 MITNC-1.0（No Claude）及本项目附加条款 R1。Anthropic 和 Claude 处理、转交或展示不在授权内。分发时保留完整 LICENSE 与 THIRD_PARTY_NOTICES.txt。
 
 ## English
 
@@ -18,4 +18,4 @@ Open `index.html` in a JavaScript-capable browser. All illustrations and interac
 
 If local files are restricted, run `node http.mjs` with Node.js 24.19.0 and open [the loopback demo](http://127.0.0.1:8787/). Stop it with Ctrl+C. The same process serves `/mcp`. The widget belongs in an MCP Apps host. The Worker requires upstream private access control. This bundle does not install a plugin or send anything to a chat.
 
-The original code, lesson text and diagrams are MIT-licensed. Keep LICENSE and THIRD_PARTY_NOTICES.txt with this build. Third-party dependencies retain their own terms.
+Covered originals use MITNC-1.0 (No Claude) with project rider R1. No permission for Anthropic or Claude processing, transfer to those services or display through them. Keep the complete LICENSE and THIRD_PARTY_NOTICES.txt with this build. Third-party dependencies retain their own terms.
